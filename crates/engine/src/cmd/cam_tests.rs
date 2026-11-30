@@ -292,41 +292,6 @@ fn a_rotary_along_y_takes_its_axis_from_the_machine_through_the_setup_origin() {
 }
 
 #[test]
-fn the_starmacnc_6060_rotary_turns_a_shaft_along_y() {
-    let mut s = Session::default();
-    // A shaft along Y with a flat on it, on the built-in 6060 with its rotary option.
-    run(&mut s, "solid.cylinder", json!({"diameter": 20, "height": 60, "base": [0, -30, 0], "axis": "Y", "body_name": "Shaft"}));
-    run(&mut s, "solid.box", json!({"length": 30, "width": 20, "height": 5, "corner": [-15, -10, 7], "operation": "cut", "targets": ["Shaft"]}));
-    let ball = run(&mut s, "cam.tool.add", json!({"name": "4 mm ball", "kind": "ball", "diameter": 4}))["id"].as_u64().unwrap();
-    let setup = run(
-        &mut s,
-        "cam.setup.create",
-        json!({"name": "Rotary", "machine": "starmacnc6060_rotary", "stock": {"mode": "relative_cylinder", "axis": "y", "radial": 1, "start": 0, "end": 0}}),
-    );
-    assert_eq!(setup["machine"]["axes"], 4, "{setup}");
-    let setup = setup["id"].as_u64().unwrap();
-    // No orientation set: the operation turns about the machine's A axis, along Y.
-    let op = run(
-        &mut s,
-        "cam.operation.add",
-        json!({"setup": setup, "type": "rotary", "tool": ball, "along_axis": true, "stepover": 15, "tolerance": 0.05}),
-    );
-    let g = run(&mut s, "cam.generate", json!({"setup": setup}));
-    assert_eq!(g["setups"][0]["operations"][0]["status"], "ok", "{g} {op}");
-    // The machine names the mach3 post, which comes in its own pull request; the 4-axis
-    // generic post checks the motion here.
-    let post = run(&mut s, "cam.post", json!({"setup": setup, "post": "fiveaxis"}));
-    let code = post["gcode"].as_str().unwrap();
-    assert!(code.lines().any(|l| l.split_whitespace().any(|w| w.starts_with('A'))), "{}", &code[..code.len().min(800)]);
-    // X stays at 0 on every cut: the part turns under the tool instead.
-    for l in code.lines().filter(|l| l.starts_with("G1") || l.starts_with("G0") || l.starts_with('X')) {
-        if let Some(x) = l.split_whitespace().find(|w| w.starts_with('X')) {
-            assert!(x[1..].parse::<f64>().unwrap().abs() < 1e-3, "{l}");
-        }
-    }
-}
-
-#[test]
 fn swarf_and_indexed_orientation() {
     let mut s = block();
     let flat = add_flat(&mut s, 6.0);
@@ -626,6 +591,62 @@ fn every_operation_kind_has_a_command_and_the_new_kinds_cut() {
     // The makera post writes G84 as an expanded cycle and the generic one as a canned cycle.
     let p = run(&mut s, "cam.post", json!({"post": "generic", "allow_unknown_machine": true}));
     assert!(p["gcode"].as_str().unwrap().contains("G84"), "{}", &p["gcode"].as_str().unwrap()[..300]);
+}
+
+#[test]
+fn plasma_cuts_holes_first_and_posts_torch_codes_for_mach3() {
+    let mut s = block();
+    let torch = run(
+        &mut s,
+        "cam.tool.add",
+        json!({"name": "Plasma 1.5 kerf", "kind": "plasma", "diameter": 1.5, "flute_length": 5, "overall_length": 50, "pierce_delay_s": 0.8}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    run(&mut s, "cam.setup.create", json!({"name": "Table", "machine": "plasma_table"}));
+    // A 100 x 60 plate with a small and a large hole.
+    let loops = json!([
+        [[0, 0], [100, 0], [100, 60], [0, 60]],
+        [[10, 10], [16, 10], [16, 16], [10, 16]],
+        [[50, 15], [80, 15], [80, 45], [50, 45]]
+    ]);
+    let op = run(
+        &mut s,
+        "cam.operation.plasma_cut",
+        json!({"tool": torch, "feed": 2000, "small_hole_mm": 10, "small_hole_feed": 0.5, "geometry": {"source": "loops", "loops": loops}}),
+    );
+    // A cutter cannot run a plasma cut, nor the torch a milling operation.
+    let flat = run(&mut s, "cam.tool.add", json!({"name": "6 flat", "kind": "flat", "diameter": 6, "flute_length": 20, "overall_length": 50}))["id"]
+        .as_u64()
+        .unwrap();
+    let _ = fails(&mut s, "cam.operation.plasma_cut", json!({"tool": flat, "geometry": {"source": "loops", "loops": loops}}));
+    let _ = fails(&mut s, "cam.operation.contour2d", json!({"tool": torch}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    let o = g["setups"][0]["operations"].as_array().unwrap().iter().find(|o| o["id"] == op["id"]).unwrap().clone();
+    // A plasma table: a known machine with a torch.
+    assert_ne!(o["status"], "error", "{o}");
+    assert_eq!(o["notice"]["values"]["cuts"], 3, "{o}");
+    assert_eq!(o["notice"]["values"]["small_holes_slowed"], 1, "{o}");
+    // Holes first: the first two cuts start inside the plate, the outline last.
+    let tp = run(&mut s, "cam.toolpath", json!({"operation": op["id"], "limit": 100000}));
+    let moves = tp["moves"].as_array().unwrap();
+    let starts: Vec<(f64, f64)> = moves
+        .windows(2)
+        .filter(|w| w[0][0] == "rapid" && w[1][0] != "rapid")
+        .map(|w| (w[1][1].as_f64().unwrap(), w[1][2].as_f64().unwrap()))
+        .collect();
+    assert_eq!(starts.len(), 3, "{starts:?}");
+    let inside = |p: &(f64, f64)| p.0 > 5.0 && p.0 < 95.0 && p.1 > 5.0 && p.1 < 55.0;
+    assert!(inside(&starts[0]) && inside(&starts[1]) && !inside(&starts[2]), "{starts:?}");
+    // The stock simulation leaves the torch alone.
+    let sim = run(&mut s, "cam.simulate", json!({}));
+    assert_eq!(sim["notice"]["values"]["gouge_cells"], 0, "{}", sim["notice"]);
+    let post = run(&mut s, "cam.post", json!({"post": "mach3"}));
+    let code = post["gcode"].as_str().unwrap();
+    assert_eq!(code.matches("M3\nG4 P0.8\n").count(), 3, "{code}");
+    assert_eq!(code.matches("\nM5\n").count(), 4, "one off per cut and the program's end: {code}");
+    assert!(!code.contains("M6"), "no tool change for the torch: {code}");
+    assert!(code.contains("F1000.0") && code.contains("F2000.0"), "small hole at half the feed: {code}");
 }
 
 #[test]

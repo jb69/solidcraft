@@ -137,7 +137,11 @@ feeds, tool changer, collets, rotary capacity, laser module) and the bodies and 
 
 `cam.simulate` sweeps every generated operation of a setup through a Z-map of the stock
 (3-axis moves cut; tilted moves are checked for shank, holder and fixture collisions) and reports
-removed volume, material left above the model, gouges, and rapids through stock. During
+removed volume, material left above the model, gouges, and rapids through stock. The Z-map
+sees the part from above, so the setup's total also gives `hidden_area_mm2`: the part's surface
+facing the setup (up or sideways) with the part's own material straight over it, as under a
+tilted pillar. No tool along z reaches it. Over 4 mm², the notice warns with `undercut` and
+says where. During
 `cam.generate` the same stock is carried from operation to operation, so an operation with
 `rest_machining: true` only cuts where material is left.
 
@@ -384,7 +388,12 @@ lists them.
 `shank_collision`, `holder_collision`, `fixture_collision`, `rapid_collision`, `gouge`,
 `unknown_parameter` (with the nearest valid name), `machine_axes` (the machine has fewer axes
 than the operation needs), `not_generated`, `sketch_not_level`, `face_not_level`,
-`hole_not_aligned`, `generation_failed`, `accelerated` (info: the GPU did part of the work).
+`hole_not_aligned`, `generation_failed`, `accelerated` (info: the GPU did part of the work),
+`scallop_rule`, `scallop_distance` (info: Scallop stepped by distance, not by ridge height, in
+part or in all), `scallop_uncut` (warning: Scallop's rings stopped short of the middle of an
+area, or part of the area is out of every pass's reach) and `scallop_ridges` (warning: Scallop
+leaves ridges higher than its stepover promises over an area; see
+[cam-operations.md](cam-operations.md)).
 
 ## Where things live
 

@@ -247,9 +247,11 @@ fn pocket3d(
     };
     let adaptive = matches!(motion, LevelMotion::Adaptive { .. });
     let mut trochoids = 0usize;
+    let mut rounded_smaller = 0usize;
     let mut level = |tp: &mut Toolpath, lk: &Linker, region: &[Poly], z: f64, from_z: f64| -> Result<usize> {
         if adaptive {
-            let smoothed = round_corners(region, min_r, ctx.tolerance)?;
+            let (smoothed, reduced) = round_corners(region, min_r, stepover, ctx.tolerance)?;
+            rounded_smaller += reduced;
             let (r, t) = adaptive_level(tp, lk, region, &smoothed, z, stepover, direction, from_z, ctx.tolerance)?;
             trochoids += t;
             Ok(r)
@@ -339,6 +341,46 @@ fn pocket3d(
             from_z = *z;
         }
     }
+    if adaptive {
+        // The rings keep to the load, but a stay-down link or an entry can still meet stock
+        // that an earlier level or area left standing: check them against the stock as the
+        // moves before them leave it.
+        let mut stock = match ctx.rest {
+            Some(rest) => crate::simulate::StockMap { map: rest.clone(), bottom: ctx.stock_z().0, floor: ctx.rest_floor.cloned() },
+            // A quarter of the radius: the check sees material 1.5 cells or more inside the
+            // tool's edge, and a bite narrower than that is no deeper cut worth a detour.
+            None => stock_in_frame(ctx, (tool.radius() / 4.0).max(ctx.tolerance))?,
+        };
+        // The check sees material from a cell and a half inside the tool's edge: with cells
+        // coarser than half the radius it would see too little to go by.
+        if stock.map.cell > tool.radius() * 0.5 {
+            notice.issue(Issue::warning(
+                "links_unchecked",
+                format!(
+                    "links and entries were not checked against standing stock: the stock map's {:.2} mm cells are too coarse for this tool",
+                    stock.map.cell
+                ),
+            ));
+        } else {
+            let g = crate::linking::guard_links_and_entries(&mut tp, &lk, &mut stock, stepdown)?;
+            if g.links_lifted > 0 {
+                notice.value("links_lifted", g.links_lifted);
+            }
+            if g.entries_ramped > 0 {
+                notice.value("entries_ramped", g.entries_ramped);
+            }
+            if g.entries_plunged > 0 {
+                notice.issue(Issue::warning(
+                    "deep_plunge",
+                    format!("{} entries plunge through more than the stepdown of uncut material with no pass to ramp along", g.entries_plunged),
+                ));
+            }
+        }
+        if rounded_smaller > 0 {
+            // Rounding at the full radius would have dropped a thin part of these areas.
+            notice.value("areas_rounded_smaller", rounded_smaller);
+        }
+    }
     lk.retract_clearance(&mut tp)?;
     notice.value("levels", zs.len());
     notice.value("rings", rings);
@@ -348,6 +390,29 @@ fn pocket3d(
     }
     notice.value("cl_cells", surf.map.z.len());
     Ok((tp, notice))
+}
+
+/// The stock as a map in the operation's frame, at about `cell`. Seen from a tilted frame (3+2
+/// work), it is its outline filled up to its highest point: more material than there is, so a
+/// check against it errs on the safe side.
+fn stock_in_frame(ctx: &Context, cell: f64) -> Result<crate::simulate::StockMap> {
+    let outline = ctx.stock_outline();
+    let b = polyline::bounds_of(&outline);
+    let cell = cell.max(((b.max.x - b.min.x) * (b.max.y - b.min.y) / 4.0e6).sqrt());
+    if ctx.frame == crate::frame::Frame::IDENTITY {
+        return crate::simulate::StockMap::new(&ctx.stock, cell);
+    }
+    let (lo, hi) = ctx.stock_z();
+    let shape = crate::setup::StockShape::Box { min: Vec3::new(b.min.x, b.min.y, lo), max: Vec3::new(b.max.x, b.max.y, hi) };
+    let mut stock = crate::simulate::StockMap::new(&shape, cell)?;
+    for j in 0..stock.map.ny {
+        for i in 0..stock.map.nx {
+            if !polyline::set_contains(&outline, stock.map.point(i, j)) {
+                stock.map.set(i, j, f64::NEG_INFINITY);
+            }
+        }
+    }
+    Ok(stock)
 }
 
 /// Morph: passes morphed between the two rails (in XY), dropped onto the surface.
@@ -1245,17 +1310,37 @@ fn fixture_tops(ctx: &Context) -> Vec<f64> {
 
 /// The region where a tool may sit at height `z` on a CL map: loops of `{CL < z}`.
 fn free_region_of(map: &HeightMap, z: f64) -> Vec<Poly> {
+    // Where the CL surface jumps (a vertical wall, or the edge of an open sheet), the contour
+    // is interpolated between a free and a blocked cell, up to a cell into the blocked side, and
+    // simplifying it may move it up to a cell further. So at a jump the low cell is taken as
+    // high as its neighbour (one cell more of wall), and the shrink below takes the other cell.
+    // A smooth slope has no jump: there the interpolation is close and one cell is enough.
+    let jump = map.cell * 4.0;
+    let raised: Vec<f64> = (0..map.z.len())
+        .map(|k| {
+            let (i, j) = (k % map.nx.max(1), k / map.nx.max(1));
+            let v = map.get(i, j).unwrap_or(f64::NAN);
+            if !v.is_finite() {
+                return v;
+            }
+            [(i.wrapping_sub(1), j), (i + 1, j), (i, j.wrapping_sub(1)), (i, j + 1)]
+                .iter()
+                .filter_map(|&(a, b)| map.get(a, b))
+                .filter(|n| n.is_finite() && *n - v > jump)
+                .fold(v, f64::max)
+        })
+        .collect();
     // contours() returns loops where the map is above the level: negate.
     let neg = HeightMap {
         origin: map.origin,
         cell: map.cell,
         nx: map.nx,
         ny: map.ny,
-        z: map.z.iter().map(|v| if v.is_finite() { -v } else { f64::NEG_INFINITY }).collect(),
+        z: raised.iter().map(|v| if v.is_finite() { -v } else { f64::NEG_INFINITY }).collect(),
     };
     let loops: Vec<Poly> = neg.contours(-z).iter().map(|l| polyline::simplify_closed(l, map.cell)).filter(|l| l.len() >= 3).collect();
-    // Where the CL surface jumps (a vertical wall), the contour is interpolated between a
-    // free and a blocked cell; one cell of shrink keeps the tool centre on the free side.
+    // Where the contour was interpolated across a jump, one cell of shrink keeps the tool
+    // centre on the free side.
     offset::offset_set(&loops, -map.cell, map.cell * 0.1).unwrap_or(loops)
 }
 

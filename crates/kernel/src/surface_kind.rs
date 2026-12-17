@@ -245,6 +245,61 @@ pub fn edge_circle(b: &Body, edge: usize) -> Option<EdgeCircle> {
     circle_through(&samples, tol)
 }
 
+/// The centre of a flat face whose outline is symmetric about a point, with the face's normal:
+/// a round face at its circle's centre, a face bounded only by straight
+/// edges symmetric about a point (a rectangle, rounded or not, a regular hexagon or octagon) at
+/// that circle's centre; round holes inside do not count. Everything else (a curved face, a
+/// straight-sided hole, an L shape) is
+/// `None`. Exact: from the edge curves, never the display mesh.
+pub fn face_center_axis(b: &Body, face: usize) -> Option<(Vec3, UnitVec3)> {
+    if b.is_mesh() {
+        return None;
+    }
+    let Some(FaceSurface::Plane { normal, point }) = face_surface(b, face) else { return None };
+    let edges = face_edge_indices(b, face);
+    let tol = (b.size() * 1e-7).max(1e-9) * 100.0;
+    let on_plane = |p: Vec3| (p - point).dot(*normal).abs() <= tol;
+    // The outside decides; holes inside it (round or not) do not move the centre.
+    let record = b.record();
+    let is_line = |e: usize| record.edges.get(e).is_some_and(|r| matches!(r.curve, Curve::Line { .. }));
+    let lines: Vec<usize> = edges.iter().copied().filter(|e| is_line(*e)).collect();
+    if lines.is_empty() {
+        // A round outside: the biggest whole circle.
+        let outer = edges
+            .iter()
+            .filter_map(|e| edge_circle(b, *e))
+            .filter(|c| c.angle >= std::f64::consts::TAU - 1e-9)
+            .max_by(|x, y| x.radius.total_cmp(&y.radius))?;
+        return on_plane(outer.center).then_some((outer.center, normal));
+    }
+    // A straight-sided outside (rectangle, hexagon...): its corners, round holes left out.
+    let mut corners: Vec<Vec3> = Vec::new();
+    for e in &lines {
+        let rec = record.edges.get(*e)?;
+        let c = CurveEval::new(rec.parameters()).ok()?;
+        let [t0, t1] = rec.interval;
+        for p in [c.point(t0)?, c.point(t1)?] {
+            if !corners.iter().any(|q| q.dist(p) <= tol) {
+                corners.push(p);
+            }
+        }
+    }
+    if corners.len() < 3 {
+        return None;
+    }
+    let n = corners.len() as f64;
+    let center = corners.iter().fold(Vec3::ZERO, |a, p| a + *p) * (1.0 / n);
+    let r = center.dist(*corners.first()?);
+    // Symmetric about the centre: every corner on one circle (any regular polygon), or each
+    // corner matched by its opposite (a rectangle with rounded corners, a slot).
+    let on_circle = corners.iter().all(|p| (p.dist(center) - r).abs() <= tol);
+    let opposite = corners.iter().all(|p| {
+        let q = center * 2.0 - *p;
+        corners.iter().any(|x| x.dist(q) <= tol)
+    });
+    (r > tol && on_plane(center) && (on_circle || opposite)).then_some((center, normal))
+}
+
 /// The circle through evenly spaced samples of a curve (first to last), if they all lie on one.
 fn circle_through(s: &[Vec3], tol: f64) -> Option<EdgeCircle> {
     let (start, end) = (*s.first()?, *s.last()?);
@@ -364,5 +419,33 @@ mod tests {
         assert_eq!(tori.len(), 1, "found: {tori:?}");
         assert!((tori[0].0 - 3.0).abs() < 1e-3, "major radius: {:?}", tori[0].0);
         assert!((tori[0].1 - 2.0).abs() < 1e-3, "minor radius: {:?}", tori[0].1);
+    }
+
+    /// The top face of a box, a disc, a ring and a square with a round hole off its centre each
+    /// give the outside's centre as an axis; an L shape gives none.
+    #[test]
+    fn flat_symmetric_faces_have_a_centre_axis() {
+        let top = |b: &Body| {
+            (0..b.record().faces.len())
+                .find(|f| matches!(face_surface(b, *f), Some(FaceSurface::Plane { normal, point }) if normal.z > 0.99 && point.z > 9.0))
+                .unwrap()
+        };
+        let bx = crate::box_solid(Vec3::new(10.0, 20.0, 0.0), Vec3::new(50.0, 40.0, 10.0)).unwrap();
+        let (c, n) = face_center_axis(&bx, top(&bx)).unwrap();
+        assert!(c.dist(Vec3::new(30.0, 30.0, 10.0)) < 1e-6 && n.z > 0.999, "{c:?}");
+        let disc = crate::cylinder(Vec3::new(5.0, -5.0, 0.0), Vec3::new(0.0, 0.0, 1.0), 60.0, 10.0).unwrap();
+        let (c, _) = face_center_axis(&disc, top(&disc)).unwrap();
+        assert!(c.dist(Vec3::new(5.0, -5.0, 10.0)) < 1e-6, "{c:?}");
+        let hole = crate::cylinder(Vec3::new(5.0, -5.0, -1.0), Vec3::new(0.0, 0.0, 1.0), 12.5, 12.0).unwrap();
+        let ring = crate::boolean(&disc, &hole, crate::BoolOp::Cut).unwrap().unwrap();
+        let (c, _) = face_center_axis(&ring, top(&ring)).unwrap();
+        assert!(c.dist(Vec3::new(5.0, -5.0, 10.0)) < 1e-6, "{c:?}");
+        let off = crate::cylinder(Vec3::new(20.0, 25.0, -1.0), Vec3::new(0.0, 0.0, 1.0), 3.0, 12.0).unwrap();
+        let holed = crate::boolean(&bx, &off, crate::BoolOp::Cut).unwrap().unwrap();
+        let (c, _) = face_center_axis(&holed, top(&holed)).unwrap();
+        assert!(c.dist(Vec3::new(30.0, 30.0, 10.0)) < 1e-6, "round holes leave the centre: {c:?}");
+        let notch = crate::box_solid(Vec3::new(40.0, 20.0, -1.0), Vec3::new(60.0, 25.0, 12.0)).unwrap();
+        let l_shape = crate::boolean(&bx, &notch, crate::BoolOp::Cut).unwrap().unwrap();
+        assert!(face_center_axis(&l_shape, top(&l_shape)).is_none(), "an L shape has no centre");
     }
 }

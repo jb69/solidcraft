@@ -153,7 +153,13 @@ one rapid into the part can count both as a `rapid_collision` (it meets stock) a
 holder collision (it meets the model): the counts are separate checks, not to be added up. A
 shank no wider than
 the flutes counts only where the top of the flutes is clear of the part, or where the shank is
-more than 0.5 mm in, so the flutes' own contact on a wall is not counted against it. During
+more than 0.5 mm in, so the flutes' own contact on a wall is not counted against it. The Z-map
+sees the part from above, so the setup's total also gives `hidden_area_mm2`: the part's surface
+facing the setup (up or sideways) with the part's own material straight over it, as under a
+tilted pillar. No tool along z reaches it. A face another body stands on does not count: it is
+inside the part. Over 4 mm², the notice warns with `undercut` and
+says where; when the setup has moves with a tilted tool, which may reach it and are not followed
+here, that is an info issue. During
 `cam.generate` the same stock is carried from operation to operation, so an operation with
 `rest_machining: true` only cuts where material is left.
 
@@ -447,8 +453,10 @@ lists them.
 than the operation needs), `not_generated`, `sketch_not_level`, `face_not_level`,
 `hole_not_aligned`, `generation_failed`, `accelerated` (info: the GPU did part of the work),
 `scallop_rule`, `scallop_distance` (info: Scallop stepped by distance, not by ridge height, in
-part or in all) and `scallop_uncut` (warning: Scallop's rings stopped short of the middle of an
-area; see [cam-operations.md](cam-operations.md)).
+part or in all), `scallop_uncut` (warning: Scallop's rings stopped short of the middle of an
+area, or part of the area is out of every pass's reach) and `scallop_ridges` (warning: Scallop
+leaves ridges higher than its stepover promises over an area; see
+[cam-operations.md](cam-operations.md)).
 
 ## Where things live
 

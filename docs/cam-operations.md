@@ -37,7 +37,7 @@ category's panel) and a `type` of `cam.operation.add`.
 | Steep and Shallow | Hybrid | `steep_shallow` | waterlines on steep areas, parallel on shallow; `steep_direction: both` for wall-by-wall waterlines |
 | Scallop | Constant stepover, Equidistant | `scallop` | rings grown inward from the boundary on the surface, an even ridge height apart (see below) |
 | Pencil | Corner cleanup, Rest finishing | `pencil` | passes where the tool touches two faces |
-| Horizontal | Flat, Flat areas | `horizontal` | finds flat areas and clears each at its level |
+| Horizontal | Flat, Flat areas | `horizontal` | finds flat areas, narrow ledges too, and clears each at its level; a floor that rises by less than the tolerance is cut whole, at its highest point |
 | Spiral | | `spiral` | outward spiral on the surface |
 | Radial | | `radial` | rays from a centre on the surface |
 | Morphed Spiral | | `morphed_spiral` | spiral morphed from the boundary |
@@ -45,6 +45,13 @@ category's panel) and a `type` of `cam.operation.add`.
 | Morph | Blend, Morph between curves | `morph` | passes morphed between two rails, on the surface |
 | Ramp | | planned | waterlines that ramp between levels |
 | Geodesic | | planned | constant geodesic distance over free-form surfaces |
+
+The Z-level operations (`pocket3d`, `adaptive3d`, `contour3d`, `steep_shallow`), `scallop` and
+`morphed_spiral` refuse a stepdown or stepover finer than the tolerance: passes that close cut
+nothing new, and each level or ring reads the whole part, so a micron step runs for minutes.
+A step left at 0 is never refused: its default is raised to the tolerance where it is finer.
+`morphed_spiral` also refuses a stepover whose turns would pass the move limit before it
+makes them. `radial` samples each ray only where it crosses the boundary.
 
 ### Scallop
 
@@ -71,14 +78,40 @@ point of a ring steps in to make the next one is set by one of two rules:
 
 Every point is an exact drop of the tool; there is no height map. With a ball and the part's
 outline as the boundary (`center`), the first ring runs where the ball touches each face at its
-edge (see [cam-boundaries.md](cam-boundaries.md)).
+edge (see [cam-boundaries.md](cam-boundaries.md)). Where the area is narrower than about a
+stepover (a thin tip, a sliver), no ring runs, because the first one starts half a stepover in.
+The tool follows that part's edges instead, a tenth of a stepover in.
 
-The notice gives the values `passes` (the passes cut, once each ring is split where it leaves
-the boundary) and `rings` (the rings grown, closing rings included), the boundary's values, and
-these issues: `scallop_rule` (info: how many of the points stepped by distance),
-`scallop_distance` (info: the whole operation stepped by distance) and `scallop_uncut`
-(warning: a point inside the first ring lies more than a stepover and a half from every pass,
-with where it is).
+Once the passes are made, Scallop reads what they leave standing on a grid half a stepover
+apart (no finer than 0.1 mm), from exact drops. At each point it compares how low the tool's
+bottom gets along the passes within reach with the lowest any position the boundary allows can
+reach. The difference, measured square to the surface, is the ridge left there. Only the part's
+surface counts where a tool can get near it: not the air beside a wall, and not a corner tighter
+than the tool.
+
+The notice gives these values:
+
+- `passes`: the passes cut, once each ring is split where it leaves the boundary.
+- `rings`: the rings grown, closing rings included.
+- `thin_edges`: the passes along parts narrower than a stepover.
+- `ridge_max`: the highest ridge left (mm).
+- `ridge_area`: the area under ridges over the limit (mm²). The limit is three times the ridge
+  the stepover leaves on a flat, and at least 0.1 mm.
+- The boundary's values.
+
+It raises these issues:
+
+- `scallop_rule` (info): how many of the points stepped by distance.
+- `scallop_distance` (info): the whole operation stepped by distance.
+- `ridges_not_checked` (info): the tool is too small for so large an area (a 1 mm tool on about
+  500 × 500 mm), so what the passes leave was not measured and there is no `ridge_max`.
+- `scallop_uncut` (warning), with where:
+  - a point inside the first ring lies more than a stepover and a half from every pass;
+  - or more than a stepover squared of the part is out of every pass's reach.
+- `scallop_ridges` (warning), with the highest ridge, where it is, and how much area: ridges
+  over the limit cover more than four stepovers squared. This happens on ground too rough or
+  steep for the rings, and wherever a flat or bull nose end mill steps down a slope: each pass a
+  stepover down leaves a step about the stepover times the slope's sine.
 
 ## Drilling
 

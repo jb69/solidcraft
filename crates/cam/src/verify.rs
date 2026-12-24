@@ -23,7 +23,7 @@ use crate::dropcutter::DropMesh;
 use crate::frame::Frame;
 use crate::heightmap::HeightMap;
 use crate::setup::StockShape;
-use crate::simulate::{MoveGouge, StockMap, model_map, move_gouges};
+use crate::simulate::{CutAllowance, MoveGouge, StockMap, model_map, move_gouges};
 use crate::tool::Tool;
 use crate::toolpath::{MoveKind, Toolpath};
 use crate::{CamError, Result};
@@ -556,7 +556,7 @@ pub fn verify(
             }
             if !op.into_model {
                 // It counts a move past twice the tolerance it is given.
-                let (n, worst) = move_gouges(&mesh, op.tool, &path, None, tol * 0.5);
+                let (n, worst) = move_gouges(&mesh, op.tool, &path, None, tol * 0.5, &CutAllowance::default());
                 rep.gouge_moves += n;
                 if let Some(mut w) = worst
                     && rep.gouge_move_worst.is_none_or(|x| w.depth_mm > x.depth_mm)

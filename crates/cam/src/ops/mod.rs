@@ -12,6 +12,7 @@ pub mod laser;
 pub mod multi_axis;
 pub(crate) mod scallop_rings;
 pub mod three_d;
+pub(crate) mod tip_passes;
 pub mod turning;
 pub mod two_d;
 
@@ -608,6 +609,11 @@ impl OpKind {
         )
     }
 
+    /// Whether the kind can finish sharp tips on passes of their own ([`crate::tips`]).
+    pub fn treats_tips(&self) -> bool {
+        tip_passes::supported(self)
+    }
+
     /// Every kind, for listings.
     pub const NAMES: &'static [&'static str] = &[
         "face",
@@ -688,6 +694,44 @@ impl OpKind {
     /// The simulation's check along the moves ([`crate::simulate::move_gouges`]) leaves these out.
     pub fn cuts_into_model(&self) -> bool {
         matches!(self, OpKind::Thread { .. } | OpKind::Trace { .. } | OpKind::Engrave { .. })
+    }
+
+    /// Whether the operation enters by the ramp its linking sets (finishing passes and holes go
+    /// their own way down).
+    pub fn ramps_in(&self) -> bool {
+        matches!(
+            self,
+            OpKind::Face { .. }
+                | OpKind::Pocket2d { .. }
+                | OpKind::Adaptive2d { .. }
+                | OpKind::Contour2d { .. }
+                | OpKind::Chamfer2d { .. }
+                | OpKind::Slot { .. }
+                | OpKind::Trace { .. }
+                | OpKind::Engrave { .. }
+                | OpKind::Circular { .. }
+                | OpKind::Pocket3d { .. }
+                | OpKind::Adaptive3d { .. }
+                | OpKind::Horizontal { .. }
+        )
+    }
+
+    /// Whether the operation is a finish whose passes follow the model's surface, each entered
+    /// straight down onto its start ([`ramp_finishing_entries`]).
+    pub fn follows_surface(&self) -> bool {
+        matches!(
+            self,
+            OpKind::Morph { .. }
+                | OpKind::Parallel { .. }
+                | OpKind::Contour3d { .. }
+                | OpKind::Scallop { .. }
+                | OpKind::Pencil { .. }
+                | OpKind::Spiral { .. }
+                | OpKind::Radial { .. }
+                | OpKind::MorphedSpiral { .. }
+                | OpKind::Project {}
+                | OpKind::SteepShallow { .. }
+        )
     }
 
     /// Whether the operation reads the model's surface (needs meshes).
@@ -776,6 +820,8 @@ pub struct Context<'a> {
     /// The machining boundary to use ([`crate::boundary`]), and the region once worked out.
     pub boundary: crate::boundary::Plan,
     pub boundary_cache: crate::boundary::Cache,
+    /// Direction of the stock's fibre in the operation frame, when it is known.
+    pub fibre: Option<Vec2>,
     /// The accelerator (GPU) that did part of the work, for the notice; `Default` to start.
     pub accelerated: crate::accel::Used,
 }
@@ -1011,6 +1057,92 @@ pub fn orient_for(p: &[Vec2], direction: Direction, pocket: bool) -> Poly {
     if polyline::is_ccw(p) == want_ccw { p.to_vec() } else { p.iter().rev().copied().collect() }
 }
 
+/// Notice code: the operation drills with a tool that does not cut at its centre.
+pub const NOT_CENTER_CUTTING: &str = "not_center_cutting";
+/// Notice code: an entry goes straight down into solid material. An error for a tool that does not
+/// cut at its centre, else a warning that the ramp asked for was not used.
+pub const PLUNGE_INTO_SOLID: &str = "plunge_into_solid";
+
+/// Lets the passes of a surface finish ramp in, at the angle its linking sets, where a tool that
+/// does not cut at its centre would go straight down into what the roughing left. The stock is as
+/// for [`check_entries`]. The notice gets the number of entries changed and the new totals.
+pub fn ramp_finishing_entries(op: &Operation, tool: &Tool, tp: &mut Toolpath, stock: &crate::simulate::StockMap, notice: &mut Notice) -> Result<()> {
+    use crate::linking::Ramp;
+    let (Ramp::Helix { angle_deg, .. } | Ramp::Zigzag { angle_deg } | Ramp::Profile { angle_deg }) = op.linking.ramp else { return Ok(()) };
+    if tool.cuts_at_centre() || !op.kind.follows_surface() {
+        return Ok(());
+    }
+    let changed = crate::linking::ramp_into_passes(tp, tool, stock, angle_deg)?;
+    if changed > 0 {
+        notice.value("entries_ramped", changed);
+        add_totals(tp, notice);
+    }
+    Ok(())
+}
+
+/// The toolpath's size and time, for the notice.
+fn add_totals(tp: &Toolpath, notice: &mut Notice) -> crate::toolpath::ToolpathStats {
+    let st = tp.stats(5000.0, None);
+    notice.value("moves", st.moves);
+    notice.value("cutting_length_mm", r3(st.cutting_length));
+    notice.value("time_s", r3(st.time_s));
+    st
+}
+
+/// Checks an operation's entries against the stock it starts on (`None`: not known, or not in the
+/// operation's frame), as the operations before it leave it: a tool that does not cut at its
+/// centre must not go straight down into it, and one that does should have ramped if a ramp is
+/// set.
+pub fn check_entries(op: &Operation, tool: &Tool, tp: &Toolpath, stock: Option<&crate::simulate::StockMap>) -> Option<Issue> {
+    // Drilling is meant to go straight down; whether the tool may is settled before.
+    if tool.is_laser() || op.kind.axes() != 3 || matches!(op.kind, OpKind::Drill { .. }) {
+        return None;
+    }
+    let may = tool.cuts_at_centre();
+    let angle = match op.linking.ramp {
+        crate::linking::Ramp::Plunge => None,
+        crate::linking::Ramp::Helix { angle_deg, .. } | crate::linking::Ramp::Zigzag { angle_deg } | crate::linking::Ramp::Profile { angle_deg } => {
+            op.kind.ramps_in().then_some(angle_deg)
+        }
+    };
+    if may && angle.is_none() {
+        return None;
+    }
+    let Some(stock) = stock else {
+        let plunges = tp.moves.iter().any(|m| m.kind == crate::toolpath::MoveKind::Plunge);
+        return (!may && plunges).then(|| {
+            Issue::warning(
+                "entries_unchecked",
+                format!(
+                    "`{}` does not cut at its centre, and whether its plunges meet solid material was not checked: the stock here is not known",
+                    tool.name
+                ),
+            )
+        });
+    };
+    let found = crate::linking::solid_entries(tp, tool, stock);
+    let worst = found.iter().max_by(|a, b| a.depth.total_cmp(&b.depth))?;
+    let at =
+        format!("{} place(s), {:.2} mm deep at ({:.1}, {:.1}, {:.1}) at the worst", found.len(), worst.depth, worst.at.x, worst.at.y, worst.at.z);
+    let issue = if may {
+        let angle = angle.unwrap_or_default();
+        Issue::warning(
+            PLUNGE_INTO_SOLID,
+            format!(
+                "`{}` goes straight down into solid material, though a ramp of at most {angle}° is set, where no helix or ramp fits: {at}",
+                tool.name
+            ),
+        )
+        .limit(angle)
+    } else {
+        Issue::error(PLUNGE_INTO_SOLID, format!("`{}` does not cut at its centre, but goes straight down into solid material: {at}", tool.name))
+            .suggest(serde_json::json!(
+                "ramp in, leave less stock for a finish, start from a drilled hole, or use a tool that cuts at its centre (center_cutting: true)"
+            ))
+    };
+    Some(issue.parameter("tool", tool.id))
+}
+
 /// Runs the operation's generator.
 pub fn generate(op: &Operation, ctx: &Context) -> Result<(Toolpath, Notice)> {
     ctx.tool.validate()?;
@@ -1045,12 +1177,15 @@ pub fn generate(op: &Operation, ctx: &Context) -> Result<(Toolpath, Notice)> {
         OpKind::LaserCut { .. } | OpKind::LaserEngrave { .. } => laser::generate(op, ctx)?,
         OpKind::TurnFace { .. } | OpKind::TurnProfile { .. } | OpKind::TurnGroove { .. } | OpKind::TurnThread { .. } => turning::generate(op, ctx)?,
     };
-    let st = tp.stats(5000.0, None);
-    notice.value("moves", st.moves);
-    notice.value("cutting_length_mm", r3(st.cutting_length));
-    notice.value("time_s", r3(st.time_s));
+    let st = add_totals(&tp, &mut notice);
     notice.value("min_z_mm", r3(st.min_z));
     notice.value("max_tilt_deg", r3(st.max_tilt_deg));
+    if !op.gentle_tips.is_off() && !op.kind.treats_tips() {
+        notice.issue(Issue::warning(
+            "gentle_tips",
+            "gentle tips work on 2D contours, 2D pockets and adaptive, 3D roughing and adaptive, and waterlines: this operation ignores the setting",
+        ));
+    }
     if tp.is_empty() {
         notice.issue(Issue::warning("no_toolpath", "the operation produced no moves: check the geometry selection, the heights and the tool size"));
     }

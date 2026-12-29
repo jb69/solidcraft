@@ -234,6 +234,20 @@ fn tools_open_in_the_same_editor_and_apply_through_tool_set() {
 }
 
 #[test]
+fn a_tool_is_said_to_cut_at_its_centre_with_a_click() {
+    let mut h = Harness::new();
+    let op = pocket(&mut h);
+    let id = h.app.session.doc.manufacture.operation(op).unwrap().1.tool;
+    crate::browser::cam::edit_tool(&mut h.app, id);
+    h.frames(20);
+    assert!(tool(&h, id).get("center_cutting").is_none(), "looking at a tool says nothing of it");
+    h.step(&json!({"widget": "Cuts at its centre (may drill)"})).unwrap();
+    h.frames(1);
+    h.step(&json!({"widget": "Apply"})).unwrap();
+    assert_eq!(tool(&h, id)["center_cutting"], true);
+}
+
+#[test]
 fn a_tool_kind_brings_its_own_sizes() {
     assert_eq!(tool_kind_default("drill", 3.0), json!({"tip_angle_deg": 118.0}));
     assert_eq!(tool_kind_default("bull_nose", 6.0)["corner_radius"], json!(0.6000000000000001));
@@ -476,4 +490,40 @@ fn posting_a_part_that_fails_the_check_needs_a_tick_and_verify_shows_why() {
     // Leaving the workspace takes the colours away.
     crate::manufacture_workspace::enter(&mut h.app, false).unwrap();
     assert!(solidcraft_engine::cmd::cam_verify::shown(&h.app.session).is_none());
+}
+
+#[test]
+fn thin_tips_are_an_option_of_the_operations_that_cut_walls() {
+    let mut h = Harness::new();
+    pocket(&mut h);
+    let tool = h.app.session.doc.manufacture.tools.tools[0].id;
+    let id = h.app.run("cam.operation.adaptive3d", json!({"tool": tool})).unwrap()["id"].as_u64().unwrap();
+    crate::browser::cam::edit(&mut h.app, id);
+    h.frames(20);
+    assert!(h.widget("Thin tips").is_some());
+    h.step(&json!({"widget": "Thin tips"})).unwrap();
+    h.frames(20);
+    h.step(&json!({"widget": "Cut sharp tips gently"})).unwrap();
+    h.frames(2);
+    assert_eq!(h.app.cam_editor.as_ref().unwrap().draft["gentle_tips"]["enabled"], json!(true));
+    h.step(&json!({"widget": "Apply"})).unwrap();
+    assert!(h.app.session.doc.manufacture.operation(id).unwrap().1.gentle_tips.enabled);
+    h.app.cam_editor.as_mut().unwrap().draft["gentle_tips"]["enabled"] = json!(false);
+    h.frames(1);
+    h.step(&json!({"widget": "Apply"})).unwrap();
+    assert!(!h.app.session.doc.manufacture.operation(id).unwrap().1.gentle_tips.enabled);
+    // Finishing that follows the surface has no such option.
+    let id = h.app.run("cam.operation.scallop", json!({"tool": tool})).unwrap()["id"].as_u64().unwrap();
+    crate::browser::cam::edit(&mut h.app, id);
+    h.frames(20);
+    assert!(h.widget("Thin tips").is_none() && h.widget("Boundary").is_some());
+    // The fibre direction belongs to the setup.
+    let setup = h.app.session.doc.manufacture.setups[0].id;
+    crate::browser::cam::edit_setup(&mut h.app, setup);
+    h.frames(20);
+    assert!(h.widget("Material").is_some());
+    h.app.cam_editor.as_mut().unwrap().draft["fibre_deg"] = json!(90.0);
+    h.frames(1);
+    h.step(&json!({"widget": "Apply"})).unwrap();
+    assert_eq!(h.app.session.doc.manufacture.setup(setup).unwrap().fibre_deg, Some(90.0));
 }

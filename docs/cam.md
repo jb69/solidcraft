@@ -38,6 +38,8 @@ in, the computed numbers out, and a **notice** on every result (`status`, `info`
   (absolute). A 2D pocket on picked faces ends at the face. Face ends at `model_top` unless the
   call gives a bottom; a Face that ends lower is warned about (`face_below_model_top`), since it
   cuts into the part across the whole stock.
+- **Tool**: `center_cutting` says whether the tool may go straight down into solid material
+  (see [How the tool goes in](#how-the-tool-goes-in)).
 - **Linking**: ramp (`plunge`, `helix`, `zigzag`, `profile` with angle and helix diameter),
   lead-in and lead-out arcs, stay-down distance, minimum retract.
 
@@ -238,6 +240,113 @@ are not taken for the same workpiece (`setups_left_out`).
 `cam.post` makes the same check, to 0.1 mm, before it writes anything. It refuses a part that
 fails or is out of date, saying why, unless it is given `allow_unverified: true` (in the app, the
 box **Post even if the check fails** in the Post form); the result is in its `verified`.
+
+## How the tool goes in
+
+An end mill without teeth at its centre cannot go straight down into solid material: its middle
+would stand on it. A tool's `center_cutting` says whether it can (the box **Cuts at its centre** in
+the tool form). Not said, drills, pointed tools and ball ends can and flat and bull-nose end mills
+cannot.
+
+With a `helix` ramp the tool turns down beside the point where the pass starts, on whichever side
+there is room, smaller if need be; where no helix fits it ramps down along the pass at the same
+angle. Only where there is no room for that either does it go straight down.
+
+Finishing that follows the surface (parallel, scallop, waterlines and the like) goes straight down
+onto the start of each pass. With a tool that does not cut at its centre, and a ramp angle set, it
+ramps in along the pass and back where the roughing left solid material there, never below the pass.
+A pass shorter than half the tool's diameter has no room for that: leave less stock for the finish.
+
+`cam.generate` then checks every operation's way in against the stock as the operations before it
+leave it. Going straight down through air or into a slot already cut is fine. With solid material
+under the middle half of the tool's diameter, deeper than 5 % of the diameter, it reports:
+
+| | a ramp angle is set | ramp `plunge` |
+|---|---|---|
+| the tool cuts at its centre | warning `plunge_into_solid` | nothing |
+| it does not | error `plunge_into_solid` | error `plunge_into_solid` |
+
+A helix too narrow to clear what is under the tool's middle (a bore little wider than the tool)
+counts as going straight down. A `drill` operation, other than tapping, with a tool that does not cut at its
+centre makes no toolpath and gives the error `not_center_cutting`. `cam.verify` fails a part with
+either error, so `cam.post` refuses it. The entries of an operation tilted away from the setup's axis
+are not checked (`entries_unchecked`).
+## Gentle tips
+
+A finishing contour that runs round a thin, sharp tip breaks it off in a weak material, such as
+softwood across its fibre. `gentle_tips` gives the tips that need it passes of their own. It is off unless asked for (in the app: **Thin tips** in the operation's form, and the
+fibre direction under **Material** in the setup's):
+
+- Each side of the tip is cut on its own, starting in the air `start_clearance` (2 mm) off the
+  tip and cutting towards the thicker part, right and left in turn at each depth. No pass goes
+  round the tip. The end of a rounded or cut-off tip is cut half with each side.
+- The depth steps are `stepdown` (1.5 mm) and the cutting feed is `feed` (default half the
+  tool's cutting feed).
+- Which tips get them depends on the cutter, on the angle of the tip, and on the side of the tip
+  that is nearest to the direction of the fibre:
+  - The fibre runs between the two sides, or along one: never. The fibre holds such a tip together.
+  - From there to 30 degrees off the fibre: tips up to an angle that rises evenly from the first
+    value in the table to the second.
+  - 30 degrees or more off the fibre, up to straight across it: tips up to the second value.
+
+  | Widest diameter of the cutter | Just off the fibre | From 30 degrees off it |
+  |---|---|---|
+  | 4 mm or less | 12 degrees | 40 degrees |
+  | 8 mm | 15 degrees | 50 degrees |
+  | 18 mm or more | 25 degrees | 60 degrees |
+
+  Diameters in between get angles in between. These are values judged from general tests in softwood
+  with an 8 mm cutter. They are not narrowed down by tests, and those for other cutters are
+  estimates. `max_angle_deg` (0: by this table) sets the second value yourself; the first is then
+  at most that.
+- `left_first` cuts the left side before the right one. With `slow_thickness` above 0 the tip feed
+  holds only until the tip is that thick; the rest of the pass runs at the tool's cutting feed.
+- `roughing_speed` (0.7) is the share of the cutting feed at which the roughing beside a tip runs:
+  the ring or pass next to the wall, and the pass round the tip. This is done at every tip up to
+  the second value in the table, so also at those that are then finished as usual. Farther from the tip, and from the
+  wall, the roughing keeps its feed. 1 turns this off.
+- `wall_step` (0, at most 0.2 mm either way) changes the distance from the wall at each depth
+  step. Above 0 the first step cuts to size and each deeper one stays that much further off, so
+  the tool clears the wall above it and the part gets thicker towards the bottom. Below 0 the
+  first step stays off and each deeper one comes closer, and the last cuts the whole wall to size.
+- The treatment ends where the part is `thickness_across` thick for a tip that points across the
+  fibre, `thickness_along` for one along it, and in between for a direction in between (by the sine
+  of the angle). Both are 0 by default, which takes 5/8 and 5/16 of the cutter's diameter: 5 and
+  2.5 mm for an 8 mm cutter, so a larger cutter treats a longer part of the tip. The setup's `fibre_deg` is the fibre's direction in degrees
+  from X; without it every tip counts as across the fibre.
+- There the tip pass curves off the surface on an arc, `exit_offset` (0.3 mm) off it after
+  `exit_distance` (10 mm). The normal finish curves on along the same arc, and both cut the last
+  `overlap` (2 mm) on the surface. A side too short for that is cut whole by the tip pass.
+
+It works on the operations that cut walls level by level: 2D contour (side outside or inside, no
+tabs), 2D pocket and 2D adaptive (tips of islands and of the wall), 3D pocket and 3D adaptive
+roughing, and waterlines (`contour3d`). Finishing that follows the surface (scallop, parallel,
+steep and shallow, pencil and the like) ignores it, with a warning.
+
+- A 2D contour changes only its last pass; its roughing passes go round the tip. Leave about
+  1.5 mm in the roughing before it.
+- The clearing operations change the last ring of each level along the part. Where the ring next
+  to it is farther than 1.5 mm from the wall, one pass goes round the tip 1.5 mm off it first. Then
+  the sides are cut, the tool staying down between them, and then the rest of the ring. `wall_step`
+  has no effect here.
+- Roughing that leaves stock leaves it on the tip too: a finish that then goes round the tip at
+  that height pushes on it from both sides again. Leave 0 where no later operation needs it.
+
+A side that is a row of saw teeth is one side: the passes run on over the teeth, up to 20 mm apart,
+until the tip is thick enough between the teeth too.
+
+The angle is measured between the tip's sides from 2 to 6 mm behind its point, so a tip that is
+rounded or cut off over up to 3 mm, or ragged because the outline was read off a grid, still counts
+as one. The notice has the number of tips (`gentle_tips`), the
+sharpest angle and the feed, the number of sharp tips that are finished as usual by the rule above
+(`gentle_tips_usual`), and warns about tips with no room beside them for the passes
+(`gentle_tips_no_room`, finished as usual) and passes that end without the arc
+(`gentle_tips_no_arc`).
+
+```json
+{"command": "cam.setup.set", "params": {"setup": 1, "fibre_deg": 0}}
+{"command": "cam.operation.set", "params": {"operation": 3, "gentle_tips": {"feed": 300}}}
+```
 
 ## The Manufacture workspace
 
@@ -462,6 +571,7 @@ lists them.
 
 `outline_grid` (warning: an outline could not be followed along its own edges and was read on a
 grid, whose cells the message gives; see [cam-boundaries.md](cam-boundaries.md)),
+`plunge_into_solid`, `not_center_cutting`, `entries_unchecked` (see [How the tool goes in](#how-the-tool-goes-in)),
 `no_toolpath`, `tool_too_large`, `tool_too_short`, `below_bottom`, `tilt_limit`,
 `shank_collision`, `holder_collision`, `fixture_collision`, `rapid_collision`, `gouge`, `gouge_move`,
 `untouched`, `cut_short`, `corner`, `overcut`, `outside_stock`, `not_followed`, `setups_left_out`,

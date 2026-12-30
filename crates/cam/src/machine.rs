@@ -3,8 +3,8 @@
 //! positions, the choice between the two solutions, and the linearisation of multi-axis moves
 //! for controls without tool-centre-point control.
 
+use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
-use solidcore_record::Vec3;
 use solidcraft_geom::prelude::*;
 
 use crate::frame::rotate;

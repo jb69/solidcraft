@@ -2,8 +2,8 @@
 //! the radial frame of a rotary pass. A frame maps local coordinates (x along `x`, y along `y`,
 //! z along the tool axis `z`) to world coordinates and back.
 
+use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
-use solidcore_record::Vec3;
 use solidcraft_geom::prelude::*;
 
 use crate::{CamError, Result};

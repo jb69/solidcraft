@@ -21,9 +21,6 @@ pub fn enter(app: &mut SolveApp, on: bool) -> Result<(), String> {
         if app.session.active_sketch.is_some() || app.tool.is_some() || app.dialog.is_some() || app.file_load.busy() {
             return Err("finish the current modelling operation before entering Manufacture".into());
         }
-        if crate::render_workspace::active(app) {
-            crate::render_workspace::enter(app, false)?;
-        }
         app.ui.tab = TAB.into();
     } else if active(app) {
         if app.session.cam.preview.is_some() || app.session.cam.check.is_some() {
@@ -40,7 +37,7 @@ pub fn enter(app: &mut SolveApp, on: bool) -> Result<(), String> {
 pub fn sync(app: &mut SolveApp) {
     if !active(app)
         && (app.session.cam.preview.is_some() || solidcraft_engine::cmd::cam_verify::shown(&app.session).is_some())
-        && !crate::render_workspace::active(app)
+        && crate::workspace::current_workspace(app) == "design"
         && app.session.active_sketch.is_none()
         && app.dialog.is_none()
         && app.tool.is_none()

@@ -2,8 +2,8 @@
 //! kind and feed of every move. Positions are in the setup's work coordinate system; a 3-axis
 //! move has axis `(0, 0, 1)`.
 
+use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
-use solidcore_record::Vec3;
 use solidcraft_geom::prelude::*;
 
 use crate::{CamError, MAX_MOVES, Result};

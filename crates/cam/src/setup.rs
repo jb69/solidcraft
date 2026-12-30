@@ -3,8 +3,8 @@
 //! with serde; the engine owns it in the document and the operations' toolpaths are computed
 //! from it by [`crate::ops`].
 
+use cad_values::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
-use solidcore_record::{Vec2, Vec3};
 use solidcraft_geom::Aabb3;
 use solidcraft_geom::prelude::*;
 

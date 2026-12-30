@@ -1,10 +1,12 @@
-use serde_json::{Value, json};
+use serde_json::Value;
+use solidcraft_derive::json;
 
 use super::{
     ArcSlotCenterParams, ArcSlotResult, ArcSlotThreePointParams, ArcTangentParams, BlendCurveParams, CenterlineParams, ConicParams,
-    ControlPointSplineParams, DrawResult, EditTextParams, EditTextResult, EllipseParams, FitPointSplineParams, InfiniteLineParams, LineTypeResult,
-    MidpointLineParams, SketchTextParams, SlotCenterPointParams, SplineRemovePointParams, SplineRemovePointResult, SplineReverseParams,
-    SplineReverseResult, TextResult, ThreeTangentCircleParams, TwoTangentCircleParams,
+    ControlPointDegreeSplineParams, ControlPointSplineParams, DrawResult, EditTextParams, EditTextResult, EllipseParams, FitPointSplineParams,
+    InfiniteLineParams, LineTypeResult, MidpointLineParams, SegmentKindParams, SegmentKindResult, SketchTextParams, SlotCenterPointParams,
+    SplineInsertPointParams, SplineInsertPointResult, SplineRemovePointParams, SplineRemovePointResult, SplineReverseParams, SplineReverseResult,
+    TextResult, ThreeTangentCircleParams, TwoTangentCircleParams,
 };
 use crate::Session;
 use crate::schema::tests::{assert_keys, assert_strict_keeps_todays_errors, conforms};
@@ -14,6 +16,18 @@ use crate::schema::{ParamCheck, input_schema_for, output_schema_for};
 fn schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<SplineReverseParams>(), &["curve", "sketch"]);
     assert_keys(input_schema_for::<SplineRemovePointParams>(), &["curve", "point", "sketch"]);
+    let insert = input_schema_for::<SplineInsertPointParams>();
+    assert_keys(insert.clone(), &["at", "curve", "end", "sketch"]);
+    // `curve` is required by the type, `at` by the transform: the handler's own message is what a
+    // caller hears for a missing `at`, which is the message it gives for a point it cannot read.
+    let mut required: Vec<&str> = insert.as_value()["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    required.sort_unstable();
+    assert_eq!(required, ["at", "curve"]);
+    assert_eq!(insert.as_value()["properties"]["end"]["enum"], json!(["start", "end"]));
+    let reply = output_schema_for::<SplineInsertPointResult>();
+    let reply = reply.as_value();
+    let required: Vec<&str> = reply.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    assert!(!required.contains(&"param_warnings"), "{reply}");
 }
 
 #[test]
@@ -27,7 +41,90 @@ fn strict_keeps_todays_errors() {
         ("sketch.spline.remove_point", json!({"curve": "nope", "point": "p1"})),
         ("sketch.spline.remove_point", json!({"curve": "l1", "point": 3})),
         ("sketch.spline.remove_point", json!({"curve": "l1"})),
+        ("sketch.spline.insert_point", json!({"curve": 5, "at": [10, 6]})),
+        ("sketch.spline.insert_point", json!({"curve": "l1", "at": "nope"})),
+        ("sketch.spline.insert_point", json!({"curve": "l1", "at": [10, 6]})),
+        ("sketch.spline.insert_point", json!({"curve": "nope", "at": [10, 6]})),
+        ("sketch.spline.insert_point", json!({"curve": "l1", "at": [10, 6], "end": "middle"})),
+        ("sketch.spline.insert_point", json!({"curve": "l1", "at": [10, 6], "end": 4})),
     ]);
+}
+
+/// What the check words for itself, and what the handler keeps. A missing `curve` and a call that is
+/// not an object are the two cases where only the wording moves (#16085).
+#[test]
+fn the_check_words_its_own_refusals() {
+    let messages = |p: Value| crate::schema::issues("sketch.spline.insert_point", &p).into_iter().map(|i| i.message).collect::<Vec<_>>();
+    let refusal = |level: ParamCheck, p: Value| {
+        let mut s = Session { param_check: level, ..Session::default() };
+        // A sketch to edit: with none, the handler stops at the sketch before it reads `curve`.
+        s.execute("sketch.create", &json!({"plane": "XY"})).unwrap_or_else(|e| panic!("sketch.create: {e}"));
+        s.execute("sketch.spline.insert_point", &p).err().map(|e| e.to_string()).unwrap_or_else(|| panic!("{p} should be refused"))
+    };
+    // The handler's message, in both modes.
+    for (p, message) in [
+        (json!({"curve": 5, "at": [10, 6]}), "`curve` must be a spline id"),
+        (json!({"curve": null, "at": [10, 6]}), "`curve` must be a spline id"),
+        (json!({"curve": "s1", "at": "nope"}), "`at` must be a point [x, y] of numbers (each below 1e9 in size)"),
+        (json!({"curve": "s1", "at": [10]}), "`at` must be a point [x, y] of numbers (each below 1e9 in size)"),
+        (json!({"curve": "s1", "at": [10, 6], "end": "middle"}), "`end` must be start or end"),
+        (json!({"curve": "s1", "at": [10, 6], "end": 4}), "`end` must be start or end"),
+    ] {
+        assert_eq!(messages(p.clone()), [message], "{p}");
+        for level in ParamCheck::ALL {
+            assert!(refusal(level, p.clone()).contains(message), "{p} at {level:?}");
+        }
+    }
+    // A call the handler takes is nothing the check names: `end: null` is as left out there too.
+    for p in [
+        json!({"curve": "s1", "at": [10, 6]}),
+        json!({"curve": "s1", "at": { "x": 10, "y": 6 }, "end": null}),
+        json!({"curve": "s1", "at": [10, 6], "end": "start"}),
+    ] {
+        assert!(messages(p.clone()).is_empty(), "{p}");
+    }
+    // The check's own words. An unknown key is named twice: by the key check, which comes first,
+    // and by the reader, which refuses keys the type does not have.
+    let unknown = messages(json!({"curve": "s1", "at": [10, 6], "nope": 1}));
+    assert_eq!(unknown.first().map(String::as_str), Some("unknown key `nope`"), "{unknown:?}");
+    assert_eq!(messages(json!([])), ["parameters must be an object"]);
+    // A missing `curve` is the one key whose wording moves: the handler's message with the check
+    // off, the check's in strict, as for the four sibling spline commands.
+    assert_eq!(refusal(ParamCheck::Off, json!({"at": [10, 6]})), "invalid parameters for `sketch.spline.insert_point`: `curve` must be a spline id");
+    assert_eq!(refusal(ParamCheck::Strict, json!({"at": [10, 6]})), "invalid parameters for `sketch.spline.insert_point`: `curve` is required");
+    assert!(refusal(ParamCheck::Strict, json!([])).contains("parameters must be an object"));
+    assert!(refusal(ParamCheck::Off, json!([])).contains("`at` must be a point [x, y] of numbers (each below 1e9 in size)"));
+}
+
+/// A real spline given a point between its neighbours, and a new end: the answer is the new point's
+/// id, the spline it was given and the solve, and it matches the output schema. An unknown key only
+/// adds `param_warnings`, as for the other spline edits.
+#[test]
+fn spline_insert_point_reply_matches_its_schema() {
+    let mut s = Session { param_check: ParamCheck::Warn, ..Session::default() };
+    let run = |s: &mut Session, id: &str, p: serde_json::Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+    run(&mut s, "sketch.create", json!({"plane": "XY"}));
+    let c = run(&mut s, "sketch.spline.fit_point", json!({"points": [[0, 0], [10, 5], [20, 0]]}));
+    let spline = c["curves"][0].as_str().unwrap_or_else(|| panic!("{c}")).to_string();
+    let schema = output_schema_for::<SplineInsertPointResult>();
+    let schema = schema.as_value();
+
+    // A place between two fit points, never one the curve already runs through: the handler refuses
+    // a point that is already there.
+    let r = run(&mut s, "sketch.spline.insert_point", json!({"curve": spline, "at": [15, 3]}));
+    assert!(conforms(schema, schema, &r), "{r} doesn't match {schema}");
+    assert!(r.get("param_warnings").is_none(), "{r}");
+    assert_eq!(r["curve"], json!(spline), "the reply names the spline it was given");
+    let middle = r["point"].as_str().unwrap_or_else(|| panic!("{r}")).to_string();
+    let r = run(&mut s, "sketch.spline.insert_point", json!({"curve": spline, "at": [30, 5], "end": "end", "unknown": 1}));
+    assert!(conforms(schema, schema, &r), "{r} doesn't match {schema}");
+    assert!(r["param_warnings"].as_array().is_some_and(|w| !w.is_empty()), "{r}");
+    assert_ne!(r["point"], json!(middle), "the new end is a second new point");
+    assert_eq!(
+        run(&mut s, "sketch.spline.insert_point", json!({"curve": spline, "at": [5, 2], "end": null}))["curve"],
+        json!(spline),
+        "`end: null` is as left out"
+    );
 }
 
 #[test]
@@ -139,7 +236,7 @@ fn issues(id: &str, p: Value) -> Vec<String> {
 #[test]
 fn creation_schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<MidpointLineParams>(), &["construction", "end", "mid", "sketch"]);
-    assert_keys(input_schema_for::<ArcTangentParams>(), &["curve", "end", "sketch", "start"]);
+    assert_keys(input_schema_for::<ArcTangentParams>(), &["curve", "direction", "end", "sketch", "start"]);
     assert_keys(input_schema_for::<TwoTangentCircleParams>(), &["curves", "diameter", "near", "radius", "sketch"]);
     assert_keys(input_schema_for::<ThreeTangentCircleParams>(), &["curves", "near", "sketch"]);
     assert_keys(input_schema_for::<SlotCenterPointParams>(), &["center", "connect", "end", "sketch", "width"]);
@@ -147,9 +244,10 @@ fn creation_schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<ArcSlotCenterParams>(), &["center", "end", "sketch", "start", "sweep", "width"]);
     assert_keys(input_schema_for::<EllipseParams>(), &["axes", "center", "construction", "major", "minor", "minor_radius", "sketch"]);
     assert_keys(input_schema_for::<FitPointSplineParams>(), &["construction", "periodic", "points", "sketch"]);
-    assert_keys(input_schema_for::<ControlPointSplineParams>(), &["construction", "periodic", "points", "sketch"]);
+    assert_keys(input_schema_for::<ControlPointSplineParams>(), &["construction", "control_polygon", "periodic", "points", "sketch"]);
+    assert_keys(input_schema_for::<ControlPointDegreeSplineParams>(), &["construction", "control_polygon", "degree", "periodic", "points", "sketch"]);
     assert_keys(input_schema_for::<ConicParams>(), &["apex", "construction", "end", "rho", "sketch", "start"]);
-    assert_keys(input_schema_for::<BlendCurveParams>(), &["a", "b", "continuity", "sketch"]);
+    assert_keys(input_schema_for::<BlendCurveParams>(), &["a", "b", "construction", "continuity", "sketch"]);
     assert_keys(input_schema_for::<CenterlineParams>(), &["curves", "sketch", "value"]);
     assert_keys(input_schema_for::<InfiniteLineParams>(), &["curves", "sketch", "value"]);
     // The texts go into the sketch being edited; `sketch` only picks what `created` compares.
@@ -160,6 +258,7 @@ fn creation_schemas_and_the_key_check_agree() {
             "angle",
             "at",
             "bold",
+            "color",
             "font",
             "height",
             "italic",
@@ -170,6 +269,7 @@ fn creation_schemas_and_the_key_check_agree() {
             "sketch",
             "text",
             "text_expression",
+            "vertical_align",
         ],
     );
     assert_keys(
@@ -179,6 +279,7 @@ fn creation_schemas_and_the_key_check_agree() {
             "angle",
             "at",
             "bold",
+            "color",
             "edits",
             "entity",
             "font",
@@ -193,6 +294,7 @@ fn creation_schemas_and_the_key_check_agree() {
             "sketch",
             "text",
             "text_expression",
+            "vertical_align",
         ],
     );
     // Every command has a contract and an output schema, and the edit's items too.
@@ -213,6 +315,7 @@ fn creation_schemas_and_the_key_check_agree() {
         "sketch.spline.control_point",
         "sketch.spline.control_point_5",
         "sketch.spline.fit_point",
+        "sketch.spline.insert_point",
         "sketch.text",
     ] {
         let c = crate::cmd::find_command(id).unwrap_or_else(|| panic!("{id}"));
@@ -222,6 +325,23 @@ fn creation_schemas_and_the_key_check_agree() {
 }
 
 /// The calls the handlers refuse before they look at a sketch: strict gives their messages.
+#[test]
+fn a_minor_radius_outside_the_limits_is_named_as_out_of_range_not_as_not_positive() {
+    for strict in [false, true] {
+        let level = if strict { ParamCheck::Strict } else { ParamCheck::Off };
+        let mut s = Session { param_check: level, ..Session::default() };
+        s.execute("sketch.create", &json!({"plane": "XY"})).unwrap_or_else(|e| panic!("sketch.create: {e}"));
+        for r in [0.0, -3.0, 1e-10, 1e8, 1e12] {
+            let e = s.execute("sketch.ellipse", &json!({"center": [0, 0], "major": [10, 0], "minor_radius": r})).unwrap_err().to_string();
+            if r <= 0.0 {
+                assert!(e.contains("the minor radius must be positive"), "strict {strict}, {r}: {e}");
+            } else {
+                assert!(e.contains("the minor radius must be between 1e-9 and 1e8"), "strict {strict}, {r}: {e}");
+            }
+        }
+    }
+}
+
 #[test]
 fn strict_keeps_todays_errors_before_the_sketch() {
     let long = "x".repeat(solidcraft_sketch::MAX_TEXT_CHARS + 1);
@@ -249,7 +369,8 @@ fn strict_keeps_todays_errors_before_the_sketch() {
         ("sketch.slot.center_point", json!({"center": [0, 0], "end": [5, 0]})),
         ("sketch.slot.center_point", json!({"center": [0, 0], "end": [5, 0], "width": 0})),
         ("sketch.slot.center_point", json!({"center": [0, 0], "end": [5, 0], "width": -2})),
-        ("sketch.slot.center_point", json!({"center": [0, 0], "end": [5, 0], "width": "2"})),
+        ("sketch.slot.center_point", json!({"center": [0, 0], "end": [5, 0], "width": "nope"})),
+        ("sketch.slot.center_point", json!({"center": [0, 0], "end": [5, 0], "width": true})),
         ("sketch.slot.center_point", json!({"center": [0, 0], "end": [5, 0], "width": null})),
         ("sketch.slot.center_point", json!({"center": [0, 0], "end": [5], "width": 2})),
         ("sketch.slot.arc_three_point", json!({})),
@@ -271,7 +392,9 @@ fn strict_keeps_todays_errors_before_the_sketch() {
         ("sketch.ellipse", json!({"center": [0, 0], "major": [10, 0], "minor_radius": 0})),
         ("sketch.ellipse", json!({"center": [0, 0], "major": [10, 0], "minor_radius": -3})),
         ("sketch.ellipse", json!({"center": [0, 0], "major": [10, 0], "minor_radius": 1e8})),
-        ("sketch.ellipse", json!({"center": [0, 0], "major": [10, 0], "minor_radius": "3"})),
+        ("sketch.ellipse", json!({"center": [0, 0], "major": [10, 0], "minor_radius": "  "})),
+        ("sketch.ellipse", json!({"center": [0, 0], "major": [10, 0], "minor_radius": true})),
+        ("sketch.ellipse", json!({"center": ["", 0], "major": [10, 0], "minor_radius": 3})),
         ("sketch.ellipse", json!({"center": [0, 0], "major": [10, 0], "minor_radius": 3, "axes": "yes"})),
         ("sketch.ellipse", json!({"center": [0, 0], "major": [10, 0], "minor": [1, 1], "axes": 0})),
         ("sketch.conic", json!({"rho": 0})),
@@ -283,6 +406,17 @@ fn strict_keeps_todays_errors_before_the_sketch() {
         ("sketch.spline.fit_point", json!({"periodic": 1, "points": [[0, 0], [1, 1]]})),
         ("sketch.spline.control_point", json!({"periodic": true, "points": [[0, 0], [1, 1]]})),
         ("sketch.spline.control_point", json!({"periodic": null})),
+        // #12323: a degree that is not a whole number from 1 to 9.
+        ("sketch.spline.control_point", json!({"points": [[0, 0], [1, 1]], "degree": 0})),
+        ("sketch.spline.control_point", json!({"points": [[0, 0], [1, 1]], "degree": 10})),
+        ("sketch.spline.control_point", json!({"points": [[0, 0], [1, 1]], "degree": -1})),
+        ("sketch.spline.control_point", json!({"points": [[0, 0], [1, 1]], "degree": 2.5})),
+        ("sketch.spline.control_point", json!({"points": [[0, 0], [1, 1]], "degree": 6.0})),
+        ("sketch.spline.control_point", json!({"points": [[0, 0], [1, 1]], "degree": "6"})),
+        ("sketch.spline.control_point", json!({"points": [[0, 0], [1, 1]], "degree": true})),
+        ("sketch.spline.control_point", json!({"points": [[0, 0], [1, 1]], "degree": 1e300})),
+        ("sketch.spline.control_point", json!({"points": [[0, 0], [1, 1]], "degree": [3]})),
+        ("sketch.spline.control_point", json!({"points": [[0, 0], [1, 1]], "degree": null})),
         ("sketch.spline.control_point_5", json!({"periodic": true})),
         ("sketch.blend_curve", json!({"continuity": "g9"})),
         ("sketch.blend_curve", json!({"continuity": "g0"})),
@@ -328,9 +462,12 @@ fn strict_keeps_todays_errors_before_the_sketch() {
         ("sketch.text", json!({"at": at, "text": "x", "reverse": []})),
         ("sketch.text", json!({"at": at, "text": "x", "align": "up"})),
         ("sketch.text", json!({"at": at, "text": "x", "align": 5})),
+        ("sketch.text", json!({"at": at, "text": "x", "vertical_align": "left"})),
+        ("sketch.text", json!({"at": at, "text": "x", "vertical_align": 5})),
         ("sketch.text", json!({"at": at, "text": "x", "letter_spacing": "wide"})),
         ("sketch.text", json!({"at": at, "text": "x", "line_spacing": 0})),
-        ("sketch.text", json!({"at": at, "text": "x", "line_spacing": "2"})),
+        ("sketch.text", json!({"at": at, "text": "x", "line_spacing": "1 - 1"})),
+        ("sketch.text", json!({"at": at, "text": "x", "line_spacing": "no_such_parameter"})),
         ("sketch.text", json!({"at": at, "text": "x", "path": 5})),
     ]);
 }
@@ -365,6 +502,8 @@ fn strict_keeps_todays_errors_in_a_sketch() {
         ("sketch.arc.tangent", json!({"end": "no_such_point", "start": "l1.end"})),
         ("sketch.arc.tangent", json!({"end": [50, 20], "start": "l1.end", "curve": "no_such_curve"})),
         ("sketch.arc.tangent", json!({"end": [50, 0], "start": "l1.end"})),
+        ("sketch.arc.tangent", json!({"end": [50, 20], "start": "l1.end", "direction": "backwards"})),
+        ("sketch.arc.tangent", json!({"end": [50, 20], "start": "l1.end", "direction": 5})),
         ("sketch.circle.two_tangent", json!({"radius": 5, "near": [20, 10]})),
         ("sketch.circle.two_tangent", json!({"radius": 5, "near": [20, 10], "curves": null})),
         ("sketch.circle.two_tangent", json!({"radius": 5, "near": [20, 10], "curves": ["l1"]})),
@@ -440,6 +579,7 @@ fn strict_keeps_todays_errors_in_a_sketch() {
         ("sketch.edit_text", json!({"link": t, "font": false})),
         ("sketch.edit_text", json!({"link": t, "bold": "no"})),
         ("sketch.edit_text", json!({"link": t, "align": "middle"})),
+        ("sketch.edit_text", json!({"link": t, "vertical_align": "left"})),
         ("sketch.edit_text", json!({"link": t, "letter_spacing": true})),
         ("sketch.edit_text", json!({"link": t, "line_spacing": -1})),
         ("sketch.edit_text", json!({"link": t, "path": 3})),
@@ -454,6 +594,27 @@ fn strict_keeps_todays_errors_in_a_sketch() {
         ("sketch.edit_text", json!({"edits": vec![json!({"link": t}); 1001]})),
         ("sketch.edit_text", json!({"edits": [{"link": t, "bold": 1}], "live": false})),
     ]);
+}
+
+/// Switching the Line tool between lines and arcs is the window's to do: the engine checks what
+/// was asked and echoes it, in a sketch only, and leaves the design and its undo as they were.
+#[test]
+fn the_segment_kind_command_echoes_its_kind_without_editing_the_design() {
+    assert_keys(input_schema_for::<SegmentKindParams>(), &["kind"]);
+    let schema = output_schema_for::<SegmentKindResult>();
+    let schema = schema.as_value();
+    let mut s = crate::schema::tests::session_at(ParamCheck::Strict);
+    assert!(s.execute("sketch.line.segment_kind", &json!({})).is_err(), "no sketch is open");
+    s.execute("sketch.create", &json!({"plane": "XY"})).unwrap_or_else(|e| panic!("{e}"));
+    let (before, undo) = (s.doc.to_json(), s.undo.len());
+    for (p, reply) in [(json!({}), json!({})), (json!({"kind": "line"}), json!({"kind": "line"})), (json!({"kind": "arc"}), json!({"kind": "arc"}))] {
+        let r = s.execute("sketch.line.segment_kind", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
+        assert_eq!(r, reply);
+        assert!(conforms(schema, schema, &r), "{r} doesn't match {schema}");
+    }
+    let refused = s.execute("sketch.line.segment_kind", &json!({"kind": "circle"})).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(refused.contains("`kind` must be line or arc"), "{refused}");
+    assert_eq!((s.doc.to_json(), s.undo.len()), (before, undo), "nothing in the design changes");
 }
 
 /// A key the handler reads leniently (a wrong type read as left out) is a mistake the check
@@ -496,19 +657,24 @@ fn keys_read_only_in_some_cases_are_checked_only_then() {
     ok("sketch.slot.arc_center", slot(json!({"sweep": 90, "end": "nowhere"})));
     ok("sketch.slot.arc_center", slot(json!({"sweep": 90, "end": null})));
     ok("sketch.slot.arc_center", slot(json!({"end": [0, 5]})));
-    assert_eq!(issues("sketch.slot.arc_center", slot(json!({"end": "nowhere"}))), ["`end` must be a point [x, y]"]);
+    assert_eq!(
+        issues("sketch.slot.arc_center", slot(json!({"end": "nowhere"}))),
+        ["`end` must be a point [x, y] of numbers (each below 1e9 in size)"]
+    );
     assert_eq!(issues("sketch.slot.arc_center", slot(json!({"sweep": null, "end": [0, 5]}))), ["`sweep` must be finite degrees"]);
-    // minor_radius wins over minor, and a minor_radius that is no number is not read when there is a minor.
+    // minor_radius wins over minor, an expression too, and a minor_radius that is neither a
+    // number nor text is not read when there is a minor.
     let ellipse = |extra: Value| {
         let mut p = json!({"center": [0, 0], "major": [10, 0]});
         p.as_object_mut().into_iter().for_each(|o| o.extend(extra.as_object().cloned().unwrap_or_default()));
         p
     };
     ok("sketch.ellipse", ellipse(json!({"minor_radius": 3, "minor": "nowhere"})));
-    ok("sketch.ellipse", ellipse(json!({"minor_radius": "wide", "minor": [1, 1]})));
+    ok("sketch.ellipse", ellipse(json!({"minor_radius": "w / 4", "minor": "nowhere"})));
+    ok("sketch.ellipse", ellipse(json!({"minor_radius": true, "minor": [1, 1]})));
     ok("sketch.ellipse", ellipse(json!({"minor_radius": null, "minor": [1, 1]})));
     ok("sketch.ellipse", ellipse(json!({"minor": {"x": 1, "y": 1}})));
-    assert_eq!(issues("sketch.ellipse", ellipse(json!({"minor_radius": "wide", "minor": "x"}))), ["needs `minor` [x,y] or `minor_radius`"]);
+    assert_eq!(issues("sketch.ellipse", ellipse(json!({"minor_radius": true, "minor": "x"}))), ["needs `minor` [x,y] or `minor_radius`"]);
     // Outside `edits` a text edit reads its own keys; with `edits` it reads only `edits` (and `live`).
     ok("sketch.edit_text", json!({"edits": [{"link": "t1"}], "link": 5, "text": 7, "at": "no", "bold": "yes"}));
     ok("sketch.edit_text", json!({"edits": null, "link": "t1", "text": "x"}));
@@ -565,7 +731,7 @@ fn creation_replies_match_the_output_schema() {
     ] {
         drawn(&mut s, "sketch.line.midpoint", p);
     }
-    drawn(&mut s, "sketch.arc.tangent", json!({"start": "l2.end", "end": [60, 40], "curve": "l2"}));
+    drawn(&mut s, "sketch.arc.tangent", json!({"start": "l2.end", "end": [60, 40], "curve": "l2", "direction": null}));
     drawn(&mut s, "sketch.circle.two_tangent", json!({"radius": 5, "near": near, "curves": ["l1", "l2"]}));
     drawn(&mut s, "sketch.circle.two_tangent", json!({"radius": "tall", "near": near, "curves": ["l1", "l2"]}));
     drawn(&mut s, "sketch.circle.two_tangent", json!({"diameter": 8, "near": near, "curves": ["l1", "l2"]}));
@@ -595,7 +761,8 @@ fn creation_replies_match_the_output_schema() {
         json!({"center": [300, 20], "major": [310, 20], "minor": [302, 24], "axes": false}),
         json!({"center": [300, 40], "major": [310, 40], "minor": [302, 44], "axes": null, "construction": true}),
         json!({"center": [300, 60], "major": [310, 60], "minor_radius": 4, "minor": "nowhere"}),
-        json!({"center": [300, 80], "major": [310, 80], "minor_radius": "wide", "minor": {"x": 302, "y": 84}}),
+        json!({"center": [300, 80], "major": [310, 80], "minor_radius": true, "minor": {"x": 302, "y": 84}}),
+        json!({"center": [300, 90], "major": ["310", 90], "minor_radius": "2 + 2"}),
     ] {
         drawn(&mut s, "sketch.ellipse", p);
     }
@@ -640,6 +807,9 @@ fn creation_replies_match_the_output_schema() {
     let expr = text(&mut s, json!({"text": "Param", "at": ["1 + 1", 230], "height": "tall", "angle": "30 deg"}));
     // An expression that names no parameter is the number it comes to.
     assert_eq!(expr["exprs"], json!({"height": "tall"}), "{expr}");
+    for word in ["baseline", "top", "middle", "center", "centre", "bottom", " TOP "] {
+        text(&mut s, json!({"text": "Up", "at": [0, 240], "vertical_align": word}));
+    }
     let on_path = text(&mut s, json!({"text": "Curve", "at": [0, 0], "path": "l1", "align": " RIGHT ", "reverse": true}));
     assert_eq!(on_path["guide"], json!("l1"), "{on_path}");
     let other = text(&mut s, json!({"text": "Other", "at": [0, 260]}));
@@ -709,6 +879,7 @@ fn creation_schemas_are_described() {
         "sketch.spline.control_point",
         "sketch.spline.control_point_5",
         "sketch.spline.fit_point",
+        "sketch.spline.insert_point",
         "sketch.text",
     ] {
         let c = crate::cmd::find_command(id).unwrap_or_else(|| panic!("{id}"));
@@ -756,7 +927,10 @@ fn the_creation_schemas_take_what_the_handlers_read() {
             (json!({"center": [0, 0], "start": [5, 0], "width": 1, "end": [0, 5]}), true),
             (json!({"center": [0, 0], "start": [5, 0], "width": 1}), false),
             (json!({"center": [0, 0], "start": [5, 0], "sweep": 90}), false),
-            (json!({"center": [0, 0], "start": [5, 0], "width": 0, "sweep": 90}), false),
+            // A width is a number or an expression, as a circle's radius is (#15857); whether it
+            // is positive is the handler's to say.
+            (json!({"center": [0, 0], "start": [5, 0], "width": "slot_w / 2", "sweep": 90}), true),
+            (json!({"center": [0, 0], "start": [5, 0], "width": true, "sweep": 90}), false),
         ],
     );
     takes(
@@ -767,6 +941,8 @@ fn the_creation_schemas_take_what_the_handlers_read() {
             (json!({"center": [0, 0], "major": [5, 0]}), false),
             (json!({"center": [0, 0], "minor_radius": 2}), false),
             (json!({"center": [0, 0], "major": [5, 0], "minor_radius": 0}), false),
+            (json!({"center": ["w / 2", 0], "major": ["w", 0], "minor_radius": "w / 4"}), true),
+            (json!({"center": [0, 0], "major": [5, 0], "minor_radius": true}), false),
         ],
     );
     takes(
@@ -792,6 +968,18 @@ fn the_creation_schemas_take_what_the_handlers_read() {
         &[(json!({"points": [[0, 0], [1, 1]], "periodic": false}), true), (json!({"points": [[0, 0]]}), false)],
     );
     takes(
+        input_schema_for::<ControlPointDegreeSplineParams>(),
+        &[
+            (json!({"points": [[0, 0], [1, 1]], "degree": 6, "periodic": false}), true),
+            (json!({"points": [[0, 0], [1, 1]], "degree": 1}), true),
+            (json!({"points": [[0, 0], [1, 1]], "degree": 9}), true),
+            (json!({"points": [[0, 0], [1, 1]], "degree": 0}), false),
+            (json!({"points": [[0, 0], [1, 1]], "degree": 10}), false),
+            (json!({"points": [[0, 0], [1, 1]], "degree": 2.5}), false),
+            (json!({"points": [[0, 0], [1, 1]], "degree": "6"}), false),
+        ],
+    );
+    takes(
         input_schema_for::<BlendCurveParams>(),
         &[
             (json!({"a": "l1.end", "b": "l2.start", "continuity": "G3"}), true),
@@ -814,6 +1002,9 @@ fn the_creation_schemas_take_what_the_handlers_read() {
             (json!({"text": "x", "at": [0, 0]}), true),
             (json!({"text_expression": "'x'", "at": ["w / 2", "5"]}), true),
             (json!({"text": "x", "at": {"x": 1, "y": 2}, "height": "h", "angle": "30 deg", "align": "CENTRE", "path": ""}), true),
+            (json!({"text": "x", "at": [0, 0], "vertical_align": "middle"}), true),
+            (json!({"text": "x", "at": [0, 0], "vertical_align": " Centre "}), true),
+            (json!({"text": "x", "at": [0, 0], "vertical_align": 5}), false),
             (json!({"text": "x"}), false),
             (json!({"at": [0, 0]}), false),
             (json!({"text": "x", "at": [0, 0], "height": 0}), false),
@@ -824,6 +1015,7 @@ fn the_creation_schemas_take_what_the_handlers_read() {
         &[
             (json!({"link": "j1", "text": "y"}), true),
             (json!({"entity": "n1", "at": [1, 2]}), true),
+            (json!({"link": "j1", "vertical_align": "bottom"}), true),
             (json!({"edits": [{"link": "j1"}, {"entity": "n1", "height": 4}], "live": false}), true),
             (json!({"edits": []}), false),
             (json!({"edits": [{"text": "y"}]}), false),
@@ -909,4 +1101,55 @@ fn the_case_blind_patterns_say_what_the_handlers_read() {
         super::word_pattern(&["left", "right"]),
         format!("^[{0}]*([Ll][Ee][Ff][Tt]|[Rr][Ii][Gg][Hh][Tt])[{0}]*$", crate::schema::types::whitespace_class())
     );
+}
+
+/// Missing-glyph warnings on `sketch.text` and `sketch.edit_text` (single, batch, and live) match
+/// their output schemas when present and are omitted when clean.
+#[test]
+fn text_replies_with_or_without_warnings_match_their_output_schemas() {
+    let mut s = drawing(ParamCheck::Warn);
+    let clean = run(&mut s, "sketch.text", json!({"text": "AB", "at": [0, 60]}));
+    matches(output_schema_for::<TextResult>(), &clean);
+    assert!(clean.get("warnings").is_none(), "{clean}");
+    let link_a = clean["link"].as_str().unwrap_or_default().to_string();
+
+    let missing = run(&mut s, "sketch.text", json!({"text": "A \u{2161} B", "at": [0, 80]}));
+    matches(output_schema_for::<TextResult>(), &missing);
+    assert!(missing["warnings"].as_array().is_some_and(|w| w.len() == 1), "{missing}");
+    let link_b = missing["link"].as_str().unwrap_or_default().to_string();
+
+    let edit_missing = run(&mut s, "sketch.edit_text", json!({"link": link_a, "text": "A \u{2161} B"}));
+    matches(output_schema_for::<EditTextResult>(), &edit_missing);
+    assert!(edit_missing["warnings"].as_array().is_some_and(|w| w.len() == 1), "{edit_missing}");
+
+    let edit_clean = run(&mut s, "sketch.edit_text", json!({"link": link_a, "text": "AB"}));
+    matches(output_schema_for::<EditTextResult>(), &edit_clean);
+    assert!(edit_clean.get("warnings").is_none(), "{edit_clean}");
+
+    let batch_missing = run(&mut s, "sketch.edit_text", json!({"edits": [{"link": link_a, "text": "A \u{2161} B"}, {"link": link_b, "text": "AB"}]}));
+    matches(output_schema_for::<EditTextResult>(), &batch_missing);
+    assert!(batch_missing["warnings"].as_array().is_some_and(|w| w.len() == 1), "{batch_missing}");
+
+    let batch_clean = run(&mut s, "sketch.edit_text", json!({"edits": [{"link": link_a, "text": "AB"}, {"link": link_b, "text": "CD"}]}));
+    matches(output_schema_for::<EditTextResult>(), &batch_clean);
+    assert!(batch_clean.get("warnings").is_none(), "{batch_clean}");
+
+    let live_missing = run(&mut s, "sketch.edit_text", json!({"link": link_a, "text": "A \u{2161} B", "live": true}));
+    matches(output_schema_for::<EditTextResult>(), &live_missing);
+    assert!(live_missing["warnings"].as_array().is_some_and(|w| w.len() == 1), "{live_missing}");
+}
+
+/// A size too large for the handlers is called so in strict too, with the handlers' own words
+/// (it said "must be a number").
+#[test]
+fn strict_names_a_size_that_is_too_large_as_the_handlers_do() {
+    let at = json!([0, 0]);
+    assert_strict_keeps_todays_errors_in_a_sketch(&[
+        ("sketch.circle.center", json!({"center": at, "radius": 1e12})),
+        ("sketch.circle.center", json!({"center": at, "diameter": 1e12})),
+        ("sketch.polygon.inscribed", json!({"center": at, "radius": 1e12, "sides": 6})),
+        ("sketch.polygon.circumscribed", json!({"center": at, "diameter": 1e12, "sides": 6})),
+        ("sketch.slot.overall", json!({"p0": at, "p1": [20, 0], "width": 1e12})),
+        ("sketch.offset", json!({"curves": ["c1"], "distance": 1e12})),
+    ]);
 }

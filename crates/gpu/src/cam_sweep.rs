@@ -10,9 +10,9 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use solidcore_record::Vec3;
 use solidcraft_cam::simulate::StockMap;
 use solidcraft_cam::tool::Tool;
+use solidcraft_kernel_api::Vec3;
 use wgpu::util::DeviceExt;
 
 const SHADER: &str = include_str!("cam_sweep.wgsl");
@@ -354,11 +354,11 @@ fn run(gpu: &Sweep, stock: &mut StockMap, tool: &Tool, cuts: &[(Vec3, Vec3)], ra
 
 #[cfg(test)]
 mod tests {
-    use solidcore_record::Vec3;
     use solidcraft_cam::accel::SweepAccelerator;
     use solidcraft_cam::setup::StockShape;
     use solidcraft_cam::simulate::StockMap;
     use solidcraft_cam::tool::{Tool, ToolKind};
+    use solidcraft_kernel_api::Vec3;
 
     /// The GPU sweep against the CPU's: random cuts with rapids among them, some of the rapids
     /// through the material, and moves that climb and descend. Skipped on a machine without a GPU.

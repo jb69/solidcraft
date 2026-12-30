@@ -2,8 +2,8 @@
 //! to, how it enters the material (plunge, ramp, helix) and leaves it (lead-out), and when it
 //! may stay down between passes instead of retracting.
 
+use cad_values::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
-use solidcore_record::{Vec2, Vec3};
 use solidcraft_geom::prelude::*;
 
 use crate::polyline::{self, Poly};

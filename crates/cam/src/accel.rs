@@ -9,7 +9,7 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use solidcore_record::Vec3;
+use cad_values::Vec3;
 
 use crate::dropcutter::DropMesh;
 use crate::heightmap::HeightMap;

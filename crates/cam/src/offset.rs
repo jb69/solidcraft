@@ -11,7 +11,7 @@
 //! "offset, intersect, prune by distance" scheme, which handles self-intersections, merging and
 //! splitting without a general polygon clipper.
 
-use solidcore_record::Vec2;
+use cad_values::Vec2;
 use solidcraft_geom::prelude::*;
 
 use crate::polyline::{self, MinMaxPt, Poly, SegmentGrid, arc_segments};

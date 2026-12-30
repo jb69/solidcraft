@@ -4,8 +4,8 @@
 //! where wanted) and the end. Multi-axis moves go through the machine's kinematics
 //! ([`crate::machine::post_kinematics`]) to get the rotary words.
 
+use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
-use solidcore_record::Vec3;
 use solidcraft_geom::prelude::*;
 
 use crate::machine::{Kinematics, Machine, post_kinematics};

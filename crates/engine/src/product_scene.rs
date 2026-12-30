@@ -1,25 +1,45 @@
 //! Product extraction shares evaluated placement and appearance resolution, not viewport policy.
 
-use crate::geom::Aabb3;
+use solidcraft_doc::ModelBody;
+
+use crate::geom::{Aabb3, Mesh};
 use crate::render::{FaceAppearance, ProductMesh, ProductScene};
 use crate::{EngineError, Result, Session};
 use solidcraft_geom::MeshGeom;
+use std::sync::Arc;
 
 pub const MAX_PRODUCT_BODIES: usize = solidcraft_render::job::MAX_CPU_BODIES;
 
 /// Extract authoritative, visible geometry. Does not settle a live gesture implicitly.
 /// `render.scene` is the explicit model-reading command for that boundary.
 pub fn extract(s: &Session) -> Result<ProductScene> {
+    extract_where(s, |b| s.body_visible(&b.name))
+}
+
+/// [`extract`] for the bodies `keep` picks, whatever the browser shows: a drawing view draws every
+/// body the design places.
+pub fn extract_where(s: &Session, keep: impl Fn(&ModelBody) -> bool) -> Result<ProductScene> {
+    extract_with(s, keep, crate::view::picture_mesh)
+}
+
+/// Shaded drawings choose parts by their world indices, independently of browser visibility.
+/// Leave a failed part's slot empty so that later parts still get their own roles and colours.
+/// The display reader reports a failure once per definition and never retries it on a frame.
+pub(crate) fn for_drawing(s: &Session) -> Result<ProductScene> {
+    extract_with(s, |_| true, |body| Ok(body.mesh()))
+}
+
+fn extract_with(s: &Session, keep: impl Fn(&ModelBody) -> bool, read: impl Fn(&ModelBody) -> Result<Arc<Mesh>>) -> Result<ProductScene> {
     if s.model.is_stale() {
         return Err(EngineError::Other("render scene is stale; finish the modelling gesture before previewing".into()));
     }
     let world = s.world_state()?;
     let mut scene = ProductScene { meshes: Vec::new(), bounds: Aabb3::EMPTY };
-    for body in world.bodies.iter().filter(|b| s.body_visible(&b.name)) {
+    for body in world.bodies.iter().filter(|b| keep(b)) {
         if scene.meshes.len() >= MAX_PRODUCT_BODIES {
-            return Err(EngineError::Other("render scene exceeds 262144 visible bodies".into()));
+            return Err(EngineError::Other("render scene exceeds 262144 bodies".into()));
         }
-        let mesh = body.mesh();
+        let mesh = read(body)?;
         scene.bounds = scene.bounds.union(&mesh.bounds());
         let to8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         let color = s.doc.body_color(body).map(|c| c.map(to8)).unwrap_or([176, 186, 198]);
@@ -58,7 +78,7 @@ pub fn extract(s: &Session) -> Result<ProductScene> {
 /// that draws one copy of the triangles at many placements can use it; the scene's own
 /// world-space meshes stay authoritative. `None` for a mesh that is not, or no longer, the
 /// body's mesh.
-pub fn placements(s: &Session, scene: &ProductScene) -> Vec<Option<(std::sync::Arc<crate::geom::Mesh>, crate::doc::Mat)>> {
+pub fn placements(s: &Session, scene: &ProductScene) -> Vec<Option<(Arc<Mesh>, crate::doc::Mat)>> {
     // A model that cannot be placed has no bodies whose meshes the scene could share.
     let Ok(world) = s.world_state() else {
         return scene.meshes.iter().map(|_| None).collect();
@@ -71,7 +91,7 @@ pub fn placements(s: &Session, scene: &ProductScene) -> Vec<Option<(std::sync::A
             let body = bodies.get(m.name.as_str())?;
             // Only the mesh this body has (made once and kept): a scene from another state
             // names other meshes.
-            if !body.cached_mesh().is_some_and(|mesh| std::sync::Arc::ptr_eq(&mesh, &m.mesh)) {
+            if !body.cached_mesh().is_some_and(|mesh| Arc::ptr_eq(&mesh, &m.mesh)) {
                 return None;
             }
             Some(body.mesh_in_place())
@@ -85,10 +105,9 @@ mod tests {
     use crate::Sel;
     use crate::render::*;
     use serde_json::json;
-    use solidcore_record::Vec3;
     use solidcraft_geom::Vec3Geom;
+    use solidcraft_kernel::api::record::Vec3;
     use solidcraft_viewport::{Camera, UpAxis};
-    use std::sync::Arc;
 
     /// A part placed twice is two product meshes moved from one shared mesh; a body of the root
     /// is its own mesh, unmoved, and a mesh from another state names nothing.
@@ -144,8 +163,8 @@ mod tests {
             assert!(Arc::ptr_eq(&m.mesh, &s.world_state().unwrap().body(&m.name).unwrap().mesh()));
         }
         s.selection = vec![Sel::Body { name: first.meshes[0].name.clone() }];
-        s.section = Some((Vec3::ZERO, Vec3::X));
-        s.analysis = Some(crate::SurfaceAnalysis::Zebra { stripes: 10.0 });
+        s.section = vec![crate::SectionPlane { id: 1, origin: Vec3::ZERO, normal: Vec3::X }];
+        s.analysis = Some(crate::SurfaceAnalysis::Zebra { stripes: 10.0, light: None });
         let after = extract(&s).unwrap();
         for (a, b) in first.meshes.iter().zip(&after.meshes) {
             assert!(Arc::ptr_eq(&a.mesh, &b.mesh));
@@ -157,6 +176,7 @@ mod tests {
         assert_eq!(active.meshes[1].opacity, 0.4, "no active-component fading");
         s.visibility.hidden_bodies.push(first.meshes[1].name.clone());
         assert_eq!(extract(&s).unwrap().meshes.len(), 1);
+        assert_eq!(extract_where(&s, |_| true).unwrap().meshes.len(), 2, "every body, the hidden one too");
         assert!(Arc::ptr_eq(&doc, &s.doc));
         assert_eq!(s.evaluations, 0);
     }
@@ -238,7 +258,7 @@ mod tests {
         let body = crate::kernel::box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0))
             .unwrap()
             .with_color(Some([0.2, 0.6, 0.8]))
-            .with_paint(Some(crate::kernel::Paint { opacity: 0.4, faces: Vec::new(), name: None }));
+            .with_paint(Some(crate::kernel::Paint { opacity: 0.4, faces: Vec::new(), name: None, layer: None }));
         let step = crate::kernel::step_export_bodies(
             &[crate::kernel::ExportBody { name: "Imported glass".into(), body: &body, color: body.color() }],
             &Default::default(),
@@ -252,6 +272,8 @@ mod tests {
                     step: step.into(),
                     components: Vec::new(),
                     skip: Vec::new(),
+                    records: None,
+                    body_index: None,
                 },
                 None,
             )

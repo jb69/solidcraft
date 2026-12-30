@@ -5,7 +5,7 @@
 //! every candidate triangle is taken into the tool's frame, so one engine serves 3-axis work,
 //! indexed (3+2) orientations, 4-axis rotary passes (radial frames) and 5-axis surface work.
 
-use solidcore_record::{Vec2, Vec3};
+use cad_values::{Vec2, Vec3};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{Aabb3, Bvh, Mesh};
 

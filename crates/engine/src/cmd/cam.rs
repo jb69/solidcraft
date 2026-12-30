@@ -11,8 +11,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use super::face::FaceHit;
+use cad_values::{Vec2, Vec3};
 use serde_json::{Value, json};
-use solidcore_record::{Vec2, Vec3};
 use solidcraft_cam as cam;
 use solidcraft_cam::frame::Frame;
 use solidcraft_cam::notice::{Issue, Notice, r3};
@@ -1936,8 +1937,9 @@ fn resolve_geometry(
             for pt in points {
                 let picked = super::face::face_at_state(&state, *pt, None)
                     .map_err(|names| bad(cmd, format!("the point {pt:?} is equally near faces of {}", names.join(", "))))?;
-                let Some((mesh, face, _, body_name)) = picked else { return Err(bad(cmd, format!("no face near {pt:?}"))) };
+                let Some(FaceHit { body: body_name, face, .. }) = picked else { return Err(bad(cmd, format!("no face near {pt:?}"))) };
                 let body = state.body(&body_name).ok_or_else(|| bad(cmd, format!("no body {body_name}")))?;
+                let mesh = body.mesh();
                 match solidcraft_kernel::face_surface(&body.body, face as usize) {
                     Some(solidcraft_kernel::FaceSurface::Cylinder { origin, axis, radius }) => {
                         // A hole: its top centre along the tool axis.
@@ -2016,12 +2018,13 @@ fn resolve_geometry(
             for pt in points {
                 let mut top = to_op(*pt);
                 let mut d = *diameter;
-                if let Ok(Some((mesh, face, dist, body_name))) = super::face::face_at_state(&state, *pt, None)
-                    && dist < 1.0
+                if let Ok(Some(FaceHit { body: body_name, face, distance, .. })) = super::face::face_at_state(&state, *pt, None)
+                    && distance < 1.0
                     && let Some(body) = state.body(&body_name)
                     && let Some(solidcraft_kernel::FaceSurface::Cylinder { origin, axis, radius }) =
                         solidcraft_kernel::face_surface(&body.body, face as usize)
                 {
+                    let mesh = body.mesh();
                     let pts: Vec<Vec3> = mesh
                         .triangles
                         .iter()

@@ -8,9 +8,9 @@
 
 use std::collections::HashMap;
 
+use cad_values::{Vec2, Vec3};
 use serde::Serialize;
 use serde_json::json;
-use solidcore_record::{Vec2, Vec3};
 use solidcraft_geom::Mesh;
 use solidcraft_geom::prelude::*;
 

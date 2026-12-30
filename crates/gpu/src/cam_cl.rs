@@ -425,13 +425,13 @@ fn run(gpu: &Gpu, mesh: &DropMesh, tool: &Tool, grid: &HeightMap, floor: f64) ->
 
 #[cfg(test)]
 mod tests {
-    use solidcore_record::{Vec2, Vec3};
     use solidcraft_cam::accel::ClMapAccelerator;
     use solidcraft_cam::dropcutter::DropMesh;
     use solidcraft_cam::frame::Frame;
     use solidcraft_cam::heightmap::HeightMap;
     use solidcraft_cam::tool::{Tool, ToolKind};
     use solidcraft_geom::{Aabb2, Mesh};
+    use solidcraft_kernel_api::{Vec2, Vec3};
 
     /// A closed box from `min` to `max`.
     fn box_mesh(min: Vec3, max: Vec3) -> Mesh {

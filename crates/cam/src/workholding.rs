@@ -10,9 +10,9 @@
 //!
 //! Everything is measured in the setup's frame (its WCS): +z is the tool axis of the main setup.
 
+use cad_values::{Vec2, Vec3};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use solidcore_record::{Vec2, Vec3};
 use solidcraft_geom::prelude::*;
 
 use crate::analyze::{Analysis, BodyInput, Surface};

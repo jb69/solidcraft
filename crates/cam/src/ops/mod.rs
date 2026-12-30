@@ -15,8 +15,8 @@ pub mod three_d;
 pub mod turning;
 pub mod two_d;
 
+use cad_values::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
-use solidcore_record::{Vec2, Vec3};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{Aabb2, Aabb3};
 

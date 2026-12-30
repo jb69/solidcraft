@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use cad_values::Vec3;
 use serde_json::{Value, json};
-use solidcore_record::Vec3;
 use solidcraft_cam as cam;
 use solidcraft_cam::notice::{Issue, Notice, r3};
 use solidcraft_cam::ops::OpKind;
@@ -105,6 +105,12 @@ pub fn stood_in_for(s: &Session) -> Vec<String> {
         out.extend(c.bodies.iter().map(|b| b.0.clone()));
     }
     out
+}
+
+/// Whether the view leaves `body` out ([`stood_in_for`]).
+pub fn stands_in_for(s: &Session, body: &str) -> bool {
+    s.cam.preview.as_ref().is_some_and(|p| p.hide_model && p.bodies.iter().any(|b| b == body))
+        || shown(s).is_some_and(|c| c.bodies.iter().any(|b| b.0 == body))
 }
 
 /// The setups that end in `last`, first to last, following the stock back.

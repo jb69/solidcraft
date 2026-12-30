@@ -2,8 +2,8 @@
 //! surface (where the tool tip may be at every XY), the stock in Z-map simulation and rest
 //! material. Also the marching-squares extraction of level contours, which gives waterlines.
 
+use cad_values::Vec2;
 use serde::{Deserialize, Serialize};
-use solidcore_record::Vec2;
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::prelude::*;
 

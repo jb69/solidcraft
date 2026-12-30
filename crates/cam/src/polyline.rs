@@ -2,7 +2,7 @@
 //! 2.5D toolpaths need: area and orientation, containment, scanline clipping, segment tests,
 //! simplification and a grid for nearest-segment distance queries.
 
-use solidcore_record::Vec2;
+use cad_values::Vec2;
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::prelude::*;
 

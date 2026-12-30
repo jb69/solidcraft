@@ -2,7 +2,7 @@
 //! parallel, waterline, scallop, pencil, spiral, radial, morphed spiral, project, horizontal
 //! and steep-and-shallow finishing. With an operation orientation they run as 3+2 work.
 
-use solidcore_record::{Vec2, Vec3};
+use cad_values::{Vec2, Vec3};
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::prelude::*;
 

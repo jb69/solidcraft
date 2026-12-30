@@ -7,5 +7,23 @@
   },
   "nl": {
     "cam.sim_over_depth": "Te diepe sneden: {count}, diepste {depth} mm"
+  },
+  "ar": {
+    "cam.sim_over_depth": "قطع أعمق من اللازم: {count}، أعمقها {depth} مم"
+  },
+  "he": {
+    "cam.sim_over_depth": "חיתוכים עמוקים מדי: {count}, העמוק ביותר {depth} מ\"מ"
+  },
+  "ja": {
+    "cam.sim_over_depth": "深すぎる切削: {count} 件、最大 {depth} mm"
+  },
+  "ko": {
+    "cam.sim_over_depth": "너무 깊은 절삭: {count}개, 최대 {depth} mm"
+  },
+  "vi": {
+    "cam.sim_over_depth": "Cắt quá sâu: {count}, sâu nhất {depth} mm"
+  },
+  "zh": {
+    "cam.sim_over_depth": "切削过深：{count} 处，最深 {depth} mm"
   }
 }

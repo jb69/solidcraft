@@ -1,13 +1,13 @@
 {
   "en": {
     "cmd.cam_verify": "Verify Part",
-    "help.cam.verify": "Compares the part your toolpaths make with the model and colours it by how far it is off. Use it after the last setup, before you post, to find material left behind or cut away.",
+    "help.cam.verify": "Compares the part your toolpaths make with the model and colors it by how far it is off. Use it after the last setup, before you post, to find material left behind or cut away.",
     "manufacture.field.allow_unverified": "Post even if the check fails",
     "cam.verify.pass": "Pass: the part matches the model",
     "cam.verify.fail": "Fail: the part does not match the model",
     "cam.verify.not_checked": "Not fully checked: this is not a pass",
     "cam.verify.out_of_date": "Out of date: generate the toolpaths again",
-    "cam.verify.legend_left": "Material left, more in stronger colours",
+    "cam.verify.legend_left": "Material left, more in stronger colors",
     "cam.verify.legend_over": "Cut into the model",
     "cam.verify.legend_purpose": "Left on purpose",
     "cam.verify.legend_not_checked": "Not checked"
@@ -102,5 +102,9 @@
     "cam.verify.legend_over": "切入模型",
     "cam.verify.legend_purpose": "有意保留",
     "cam.verify.legend_not_checked": "未检查"
+  },
+  "en-GB": {
+    "help.cam.verify": "Compares the part your toolpaths make with the model and colours it by how far it is off. Use it after the last setup, before you post, to find material left behind or cut away.",
+    "cam.verify.legend_left": "Material left, more in stronger colours"
   }
 }

@@ -78,6 +78,7 @@ Lengths are in millimetres, speeds in rev/min or mm/min, and power in watts. A z
 | `max_feed`, `rapid_feed`, `rotary_rapid_deg_min` | How fast it moves. |
 | `tool_changer` | `{kind: automatic, slots}`, `{kind: manual}` or `{kind: unknown}`. |
 | `collets` | The shank sizes its collets take. |
+| `cooling` | The cooling fitted: any of `air`, `mist`, `flood`, `through_tool`. Empty means not known. A tool that asks for another kind gets a `coolant` warning, or a note when it asks for flood, which is what a new tool says until someone chooses. |
 | `rotary_capacity` | The largest stock a rotary module takes: `[diameter, length]`. |
 | `laser` | `{power_w, wavelength_nm, builtin, spot_mm}` when it has a laser. |
 | `tcp`, `linearisation_tolerance`, `max_rotary_step_deg` | How the control moves rotary axes. |
@@ -119,10 +120,13 @@ later.
 | `generic-5-axis-trunnion-ac.json` | `trunnion_ac` |
 | `generic-5-axis-trunnion-bc.json` | `trunnion_bc` |
 | `generic-5-axis-head-head-bc.json` | `head_head_bc` |
+| `makera-a1s-atc.json` | `a1s_atc`, `a1s_atc_4axis`, `a1s_atc_mql`, `a1s_atc_4axis_mql` |
+| `makera-a1s.json` | `a1s`, `a1s_4axis`, `a1s_mql`, `a1s_4axis_mql` |
 | `makera-carvera.json` | `carvera`, `carvera_4axis` |
 | `makera-carvera-air.json` | `carvera_air`, `carvera_air_4axis` |
 | `makera-z1.json` | `z1`, `z1_4axis` |
 
 The Makera numbers come from Makera's published specifications and the Carvera community
-documentation. Their `checked` dates are empty until they are checked against those pages
-again.
+documentation. A `checked` date that is empty means the number has not been checked against
+its page again. The A1S numbers were checked against Makera's product page on 30 December 2026,
+before the machine shipped.

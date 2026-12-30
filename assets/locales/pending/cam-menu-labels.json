@@ -1,0 +1,58 @@
+{
+  "en": {
+    "cam.menu.down": "Move Down",
+    "cam.menu.regenerate": "Regenerate",
+    "cam.menu.regenerate_all": "Regenerate All",
+    "cam.menu.regenerate_chain": "Regenerate Chain",
+    "cam.menu.simulate_here": "Simulate to Here"
+  },
+  "ar": {
+    "cam.menu.down": "نقل لأسفل",
+    "cam.menu.regenerate": "إعادة التوليد",
+    "cam.menu.regenerate_all": "إعادة توليد الكل",
+    "cam.menu.regenerate_chain": "إعادة توليد السلسلة",
+    "cam.menu.simulate_here": "محاكاة حتى هنا"
+  },
+  "de": {
+    "cam.menu.down": "Nach unten",
+    "cam.menu.regenerate": "Neu berechnen",
+    "cam.menu.regenerate_all": "Alle neu berechnen",
+    "cam.menu.regenerate_chain": "Kette neu berechnen",
+    "cam.menu.simulate_here": "Bis hier simulieren"
+  },
+  "he": {
+    "cam.menu.down": "הזז למטה",
+    "cam.menu.regenerate": "צור מחדש",
+    "cam.menu.regenerate_all": "צור הכול מחדש",
+    "cam.menu.regenerate_chain": "צור את השרשרת מחדש",
+    "cam.menu.simulate_here": "הדמה עד כאן"
+  },
+  "ja": {
+    "cam.menu.down": "下へ移動",
+    "cam.menu.regenerate": "再計算",
+    "cam.menu.regenerate_all": "すべて再計算",
+    "cam.menu.regenerate_chain": "連鎖を再計算",
+    "cam.menu.simulate_here": "ここまでシミュレート"
+  },
+  "ko": {
+    "cam.menu.down": "아래로 이동",
+    "cam.menu.regenerate": "다시 계산",
+    "cam.menu.regenerate_all": "모두 다시 계산",
+    "cam.menu.regenerate_chain": "연쇄 다시 계산",
+    "cam.menu.simulate_here": "여기까지 시뮬레이션"
+  },
+  "vi": {
+    "cam.menu.down": "Chuyển xuống",
+    "cam.menu.regenerate": "Tính lại",
+    "cam.menu.regenerate_all": "Tính lại tất cả",
+    "cam.menu.regenerate_chain": "Tính lại chuỗi",
+    "cam.menu.simulate_here": "Mô phỏng đến đây"
+  },
+  "zh": {
+    "cam.menu.down": "下移",
+    "cam.menu.regenerate": "重新计算",
+    "cam.menu.regenerate_all": "全部重新计算",
+    "cam.menu.regenerate_chain": "重新计算链",
+    "cam.menu.simulate_here": "仿真到此处"
+  }
+}

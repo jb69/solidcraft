@@ -19,7 +19,8 @@ The skills for working on SolidCraft's code (contributing, PRs, tests, layers, U
 | [`solidcraft-checking`](solidcraft-checking/SKILL.md) | builds, changes or ports a design, next to the two above: the build, check, fix loop (checks written first, the analysis command for each, a worked engine and robot arm in `reference/check-loop.md`), parameter ranges, every allowed value, exact STEP comparison, regression tests, designs kept in git |
 | [`solidcraft-mechanisms`](solidcraft-mechanisms/SKILL.md) | builds, drives or animates an assembly: components, joints, motion links, closed loops such as actuators, contact sets, motion studies |
 | [`solidcraft-cam`](solidcraft-cam/SKILL.md) | machines a part: tools, setups, 2.5D to 5-axis operations, turning and laser, toolpath generation, stock simulation, G-code posting |
-| [`solidcraft-makera-guide`](solidcraft-makera-guide/SKILL.md) | guides someone new to CAM through a job on a Makera Carvera, Carvera Air or Z1: asks about the part, material and workholding, picks and explains the strategies, checks the simulation, and prepares the program and the steps to run it |
+| [`solidcraft-cam-planning`](solidcraft-cam-planning/SKILL.md) | plans how to machine a part before setting it up |
+| [`solidcraft-makera-guide`](solidcraft-makera-guide/SKILL.md) | guides someone new to CAM through a job on a Makera A1S, Carvera, Carvera Air or Z1: asks about the part, material and workholding, picks and explains the strategies, checks the simulation, and prepares the program and the steps to run it |
 | [`solidcraft-plugins`](solidcraft-plugins/SKILL.md) | authors, packages or tests a command plugin or importer, including its manifest, permissions and budgets |
 | [`solidcraft-reporting`](solidcraft-reporting/SKILL.md) | hears that something went wrong (a crash, a failed command, a wrong shape or number, a hang): reproduces it in a fresh design, shrinks it to a minimal script and writes the bug report |
 

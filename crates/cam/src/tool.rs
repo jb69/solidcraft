@@ -1,5 +1,6 @@
 //! Cutting tools and their feeds and speeds.
 
+use cad_geom::det::DetMath;
 use serde::{Deserialize, Serialize};
 
 use crate::{CamError, Result, positive};
@@ -41,6 +42,14 @@ pub enum ToolKind {
         /// Half angle of the taper, in degrees.
         taper_angle_deg: f64,
     },
+}
+
+impl ToolKind {
+    /// Whether tools of this kind can be counted on to cut at their centre: drills, pointed tools
+    /// and ball ends do; flat and bull-nose end mills come with and without teeth there.
+    pub fn cuts_at_centre(&self) -> bool {
+        !matches!(self, ToolKind::FlatEnd | ToolKind::BullNose { .. })
+    }
 }
 
 /// Feeds and speeds for one tool. Feeds are mm/min; spindle speed is rev/min.
@@ -87,6 +96,19 @@ pub enum Coolant {
     Off,
 }
 
+impl Coolant {
+    /// The cooling's name in messages.
+    pub fn name(self) -> &'static str {
+        match self {
+            Coolant::Flood => "flood",
+            Coolant::Mist => "mist",
+            Coolant::Air => "air",
+            Coolant::ThroughTool => "through-tool",
+            Coolant::Off => "no",
+        }
+    }
+}
+
 /// A tool in the library.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tool {
@@ -112,6 +134,10 @@ pub struct Tool {
     pub holder_diameter: f64,
     #[serde(default)]
     pub flutes: u32,
+    /// Whether the teeth reach the centre, so the tool may go straight down into solid material.
+    /// Not said: what its kind can be counted on for ([`Tool::cuts_at_centre`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center_cutting: Option<bool>,
     #[serde(default)]
     pub feeds: Feeds,
 }
@@ -132,12 +158,26 @@ impl Tool {
             overall_length: diameter * 6.0,
             holder_diameter: 0.0,
             flutes: 2,
+            center_cutting: None,
             feeds: Feeds::default(),
         }
     }
 
     pub fn radius(&self) -> f64 {
         self.diameter * 0.5
+    }
+
+    /// Whether the tool may drill: go straight down into solid material. As `center_cutting` says,
+    /// else by the kind ([`ToolKind::cuts_at_centre`]).
+    pub fn cuts_at_centre(&self) -> bool {
+        self.center_cutting.unwrap_or(self.kind.cuts_at_centre())
+    }
+
+    /// The least a ramp or helix must travel across for the tool to clear what lies under its
+    /// middle: half its diameter when that cannot cut, a quarter when it can (a narrower one is
+    /// no better than a plunge).
+    pub fn least_ramp_width(&self) -> f64 {
+        if self.cuts_at_centre() { self.radius() * 0.5 } else { self.radius() }
     }
 
     /// Corner radius of the profile: 0 for a flat tool, the radius for a ball.
@@ -165,18 +205,18 @@ impl Tool {
             ToolKind::Laser { .. } => 0.0,
             ToolKind::Chamfer { tip_angle_deg } | ToolKind::Drill { tip_angle_deg } | ToolKind::SpotDrill { tip_angle_deg } => {
                 let half = (tip_angle_deg.clamp(1.0, 179.0) * 0.5).to_radians();
-                rho / half.tan()
+                rho / half.det_tan()
             }
             ToolKind::TaperedBall { tip_radius, taper_angle_deg } => {
                 let rc = tip_radius.clamp(1e-9, r);
                 let a = taper_angle_deg.clamp(0.0, 89.0).to_radians();
                 // Ball up to the tangent point with the cone, then the cone.
-                let tangent_rho = rc * a.cos();
+                let tangent_rho = rc * a.det_cos();
                 if rho <= tangent_rho {
                     rc - (rc * rc - rho * rho).max(0.0).sqrt()
                 } else {
-                    let z_t = rc - rc * a.sin();
-                    z_t + (rho - tangent_rho) / a.tan().max(1e-9)
+                    let z_t = rc - rc * a.det_sin();
+                    z_t + (rho - tangent_rho) / a.det_tan().max(1e-9)
                 }
             }
             _ => {
@@ -269,12 +309,12 @@ impl Tool {
             match self.kind {
                 ToolKind::Chamfer { tip_angle_deg } | ToolKind::Drill { tip_angle_deg } | ToolKind::SpotDrill { tip_angle_deg } => {
                     let half = (tip_angle_deg.clamp(1.0, 179.0) * 0.5).to_radians();
-                    (h * half.tan()).min(r)
+                    (h * half.det_tan()).min(r)
                 }
                 ToolKind::TaperedBall { tip_radius, taper_angle_deg } => {
                     let rc = tip_radius.clamp(1e-9, r);
                     let a = taper_angle_deg.clamp(0.0, 89.0).to_radians();
-                    if h <= rc { (rc * rc - (rc - h) * (rc - h)).max(0.0).sqrt() } else { (rc + (h - rc) * a.tan()).min(r) }
+                    if h <= rc { (rc * rc - (rc - h) * (rc - h)).max(0.0).sqrt() } else { (rc + (h - rc) * a.det_tan()).min(r) }
                 }
                 _ => {
                     if h >= rc || rc <= 0.0 {

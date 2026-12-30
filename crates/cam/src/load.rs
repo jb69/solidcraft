@@ -5,6 +5,7 @@
 //! the tool's speed. The numbers are estimates for planning, not measurements: they say how
 //! close a cut runs to the machine's limit so the person can choose to push it or not.
 
+use cad_geom::det::DetMath;
 use serde::Serialize;
 
 use crate::kits::Material;
@@ -80,17 +81,17 @@ pub fn estimate(tool: &Tool, e: Engagement, material: Material, machine: &Machin
     let (kc11, mc) = material.cutting_force();
     let fz = feed / (rpm * z);
     // Engagement angle and chip thickness over it.
-    let phi = (1.0 - 2.0 * e.ae / d).clamp(-1.0, 1.0).acos();
+    let phi = (1.0 - 2.0 * e.ae / d).clamp(-1.0, 1.0).det_acos();
     if phi <= 0.0 {
         return None;
     }
-    let h_mean = fz * (1.0 - phi.cos()) / phi;
-    let h_max = fz * if phi > std::f64::consts::FRAC_PI_2 { 1.0 } else { phi.sin() };
+    let h_mean = fz * (1.0 - phi.det_cos()) / phi;
+    let h_max = fz * if phi > std::f64::consts::FRAC_PI_2 { 1.0 } else { phi.det_sin() };
     if !(h_mean > 0.0 && h_max > 0.0) {
         return None;
     }
-    let kc_mean = kc11 * h_mean.powf(-mc);
-    let kc_peak = kc11 * h_max.powf(-mc);
+    let kc_mean = kc11 * h_mean.det_powf(-mc);
+    let kc_peak = kc11 * h_max.det_powf(-mc);
     // mm³/s removed; power = kc · removal rate.
     let removal = e.ae * e.ap * feed / 60.0;
     let power = kc_mean * removal / 1000.0;

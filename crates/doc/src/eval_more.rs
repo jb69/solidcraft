@@ -75,10 +75,7 @@ pub(super) fn eval(
             // projection and the plain emboss all get the offsets and the angle the same way.
             let given = |e: &Option<crate::Expr>, kind: Kind| e.as_deref().map_or(Ok(0.0), |e| val(vals, e, kind));
             let shift = Vec2::new(given(offset_x, Kind::Length)?, given(offset_y, Kind::Length)?);
-            // Overlapping shapes (letters running into each other, a circle over a rectangle)
-            // split into pieces that touch; they emboss as one, as an extrude takes them, instead
-            // of being refused as touching.
-            let drawn = solidcraft_sketch::merge_regions(&select_profiles(ss, profiles)?);
+            let drawn = select_profiles(ss, profiles)?;
             let regions = emboss_placement(drawn.clone(), shift, given(angle, Kind::Angle)?)?;
             let d = val(vals, depth, Kind::Length)?;
             if !(d > 0.0) {
@@ -119,9 +116,13 @@ pub(super) fn eval(
                 // A sketch tangent to a cylinder wall, outside or a bore, takes the wrap (whose
                 // refusals stand): a complete wall, or any other wall face bounded by two arcs and
                 // two lines (#12029); a sketch off the wall and every other face are projected.
+                // Overlapping shapes (letters running into each other, a circle over a rectangle)
+                // split into pieces that touch; the wrap takes them as one, as an extrude does,
+                // instead of refusing them as touching.
+                let whole = solidcraft_sketch::merge_regions(&regions);
                 let traced = match solidcraft_feature_plastic::emboss::cylinder_emboss_anchor(&mb.body, hit.face, hit.point) {
-                    Ok(at) if solidcraft_feature_plastic::emboss::infer_cylinder_emboss(&mb.body, &plane, &regions, signed)?.is_some() => {
-                        let result = solidcraft_feature_plastic::emboss::emboss_cylinder_at(&mb.body, at, &plane, &regions, signed)?;
+                    Ok(at) if solidcraft_feature_plastic::emboss::infer_cylinder_emboss(&mb.body, &plane, &whole, signed)?.is_some() => {
+                        let result = solidcraft_feature_plastic::emboss::emboss_cylinder_at(&mb.body, at, &plane, &whole, signed)?;
                         Traced::step(result, &[&mb.traced()])
                     }
                     _ => {

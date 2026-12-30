@@ -20,6 +20,7 @@
 //! what was picked, the tool inside it when roughing. Every generated toolpath's notice says which
 //! boundary was used and why.
 
+use cad_geom::det::DetMath;
 use std::sync::OnceLock;
 
 use cad_values::{Vec2, Vec3};
@@ -839,7 +840,7 @@ fn outline_walk(pts: &[Vec2], edges: &[(u32, u32)]) -> Option<Vec<Poly>> {
         let next = |v: u32, back: Option<u32>, dir: Vec2| -> Option<u32> {
             let turn = |w: &u32| {
                 let d = pts[*w as usize] - pts[v as usize];
-                dir.cross(d).atan2(dir.dot(d))
+                dir.cross(d).det_atan2(dir.dot(d))
             };
             let on = at[v as usize].iter().copied().filter(|w| Some(*w) != back).min_by(|x, y| turn(x).total_cmp(&turn(y)));
             on.or(back)
@@ -1122,7 +1123,7 @@ fn subtract_traced(a: &[Poly], b: &[Poly], join: f64) -> Option<Vec<Poly>> {
             let dir = points.at[w as usize] - points.at[v as usize];
             let turn = |n: &usize| {
                 let d = points.at[kept[*n].1 as usize] - points.at[w as usize];
-                dir.cross(d).atan2(dir.dot(d))
+                dir.cross(d).det_atan2(dir.dot(d))
             };
             k = out[w as usize].iter().copied().filter(|n| !used[*n]).max_by(|x, y| turn(x).total_cmp(&turn(y)))?;
         }

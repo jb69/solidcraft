@@ -4,6 +4,7 @@
 //! where wanted) and the end. Multi-axis moves go through the machine's kinematics
 //! ([`crate::machine::post_kinematics`]) to get the rotary words.
 
+use cad_geom::det::DetMath;
 use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
@@ -128,14 +129,15 @@ impl Post {
     }
 
     /// Makera Carvera, Carvera Air and Z1 (a Smoothieware-based control, as Makera documents
-    /// it): millimetres only, `M6 T` tool changes with the control measuring the tool length
-    /// itself (no `G43`), `M7`/`M9` for the air blast, no canned cycles, `;` comments, `M2`
+    /// it), and the A1S, which is based on the Carvera (its own dialect is not published): millimetres only, `M6 T` tool changes with the control measuring the tool length
+    /// itself (no `G43`), `M7`/`M9` for the air blast (and the MQL unit, whose
+    /// command is not published), no canned cycles, `;` comments, `M2`
     /// to end. The A word drives the 4th-axis module.
     pub fn makera() -> Post {
         Post {
             id: "makera".into(),
-            name: "Makera Carvera / Carvera Air / Z1".into(),
-            description: "Makera's control: mm only, M6 T tool changes (the control measures tool length), M7/M9 air, A axis for the 4th-axis module, no canned cycles, ; comments, M2".into(),
+            name: "Makera A1S / Carvera / Carvera Air / Z1".into(),
+            description: "Makera's control: mm only, M6 T tool changes (the control measures tool length), M7/M9 air or mist, A axis for the 4th-axis module, no canned cycles, ; comments, M2".into(),
             canned_cycles: false,
             tool_changes: true,
             length_offsets: false,
@@ -226,7 +228,7 @@ impl Post {
             "generic" => Some(Post::generic()),
             "grbl" => Some(Post::grbl()),
             "fiveaxis" => Some(Post::fiveaxis()),
-            "makera" | "carvera" => Some(Post::makera()),
+            "makera" | "carvera" | "a1s" => Some(Post::makera()),
             "mach3" => Some(Post::mach3()),
             _ => None,
         }
@@ -240,7 +242,7 @@ impl Post {
     }
 
     fn num(&self, v: f64) -> String {
-        let v = if v.abs() < 0.5 * 10f64.powi(-(self.decimals as i32)) { 0.0 } else { v };
+        let v = if v.abs() < 0.5 * 10f64.det_powi(-(self.decimals as i32)) { 0.0 } else { v };
         let s = format!("{:.*}", self.decimals, v);
         // Trim trailing zeros but keep one decimal digit.
         let t = s.trim_end_matches('0');
@@ -345,6 +347,34 @@ impl Writer<'_> {
     }
 }
 
+/// What to know before running a program on a machine with an oil-mist unit: that air and mist
+/// share one code where they do, what misting needs, and that a laser must not fire into it.
+fn mist_issues(post: &Post, ops: &[PostOperation], notice: &mut Notice) {
+    let run = || ops.iter().filter(|o| !o.toolpath.is_empty());
+    let cooled = |c: Coolant| run().any(|o| !o.toolpath.laser && o.tool.feeds.coolant == c);
+    if post.id == "makera" && run().any(|o| !o.toolpath.laser && o.tool.feeds.coolant != Coolant::Off) {
+        notice.issue(Issue::warning(
+            "mist_command",
+            format!(
+                "Makera has not published the command that switches its mist unit. The program writes {} for every kind of cooling: check on the machine which of them it starts, before cutting",
+                post.mist_code
+            ),
+        ));
+    }
+    if cooled(Coolant::Mist) {
+        notice.issue(Issue::info(
+            "mist_setup",
+            "the program cuts with oil mist: fill the oil, start the compressor, leave the dust collector off and ventilate the room",
+        ));
+    }
+    if run().any(|o| o.toolpath.laser) {
+        notice.issue(Issue::warning(
+            "mist_laser",
+            "the program fires the laser on a machine with an oil-mist unit, and oil mist burns: switch the unit off and wipe the oil away before the laser runs",
+        ));
+    }
+}
+
 /// Writes the program of one setup.
 pub fn post_program(post: &Post, machine: &Machine, program_name: &str, ops: &[PostOperation], tolerance: f64) -> Result<Program> {
     machine.validate()?;
@@ -418,6 +448,9 @@ pub fn post_program(post: &Post, machine: &Machine, program_name: &str, ops: &[P
             "manual_tool_change",
             format!("{} tool changes by hand: the control stops and asks for each tool", seen_tools.len() - 1),
         ));
+    }
+    if post.coolant && machine.has_mist() {
+        mist_issues(post, ops, &mut notice);
     }
     for op in ops {
         let tp = op.toolpath;

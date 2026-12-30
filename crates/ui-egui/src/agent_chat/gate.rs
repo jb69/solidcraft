@@ -231,6 +231,7 @@ const FILE_EXTENSIONS: &[&str] = &[
 const FILE_PATH_COMMANDS: &[&str] = &[
     "assembly.bom",
     "assembly.propagate",
+    "cam.post",
     "inspect.where_used",
     "motion.study",
     "inspect.compare_picture",
@@ -266,6 +267,8 @@ fn reads_only(id: &str) -> bool {
                 | "library.entry.picks"
                 | "motion.load_case"
                 | "canvas.check_dimensions"
+                | "cam.notices"
+                | "cam.operation.kinds"
         )
 }
 
@@ -1319,6 +1322,19 @@ mod tests {
         }
     }
 
+    /// `cam.post` writes its G-code to `path`: a bare name is a file as well, so it always asks.
+    /// Without a path it only returns the program.
+    #[test]
+    fn posting_g_code_to_a_file_asks_whatever_the_name_looks_like() {
+        for path in ["/tmp/part.nc", "part.nc", "part"] {
+            assert!(
+                matches!(request("engine.execute", &json!({"command": "cam.post", "params": {"path": path}}), 5), Verdict::Ask(q) if q.contains(path)),
+                "{path}"
+            );
+        }
+        assert!(runs(&request("engine.execute", &json!({"command": "cam.post", "params": {"program": "1001"}}), 5)));
+    }
+
     /// #39375: goes through every registered command that is no undo step and does not only read.
     /// One outside the areas of the design must be refused, or be listed here as changing only
     /// what the window shows, so a new command that changes the app can't be missed.
@@ -1334,6 +1350,7 @@ mod tests {
             "bend_note",
             "body",
             "browser",
+            "cam",
             "component",
             "config",
             "contact",

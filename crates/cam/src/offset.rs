@@ -11,6 +11,7 @@
 //! "offset, intersect, prune by distance" scheme, which handles self-intersections, merging and
 //! splitting without a general polygon clipper.
 
+use cad_geom::det::DetMath;
 use cad_values::Vec2;
 use solidcraft_geom::prelude::*;
 
@@ -437,7 +438,7 @@ pub(crate) fn lost_more_area_than_offset_can(from: &[Poly], to: &[Poly], step: f
             let (u, v) = (b - a, c - b);
             let cross = u.x * v.y - u.y * v.x;
             if cross < 0.0 {
-                bound += cross.abs().atan2(u.x * v.x + u.y * v.y) * 0.5 * (step + tol) * (step + tol);
+                bound += cross.abs().det_atan2(u.x * v.x + u.y * v.y) * 0.5 * (step + tol) * (step + tol);
             }
         }
     }
@@ -557,7 +558,7 @@ pub(crate) fn shrink_on_grid(comp: &[Poly], step: f64, tol: f64) -> Option<Vec<P
                 k += 1;
             }
             let p = v[k];
-            *o = (q as f64 - p as f64).powi(2) + f[p];
+            *o = (q as f64 - p as f64).det_powi(2) + f[p];
         }
     };
     let mut tmp = vec![0.0f64; nx.max(ny)];

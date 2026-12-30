@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::face::FaceHit;
+use cad_geom::det::DetMath;
 use cad_values::{Vec2, Vec3};
 use serde_json::{Value, json};
 use solidcraft_cam as cam;
@@ -122,8 +123,6 @@ pub struct SimulatorState {
     /// Operation ids and their toolpath pointers, to notice regenerated toolpaths.
     pub stamp: Vec<(u64, usize)>,
     pub sim: Box<cam::simulate::Simulator>,
-    /// The model's Z-map on the simulator's grid, for showing gouges (`None`: no bodies).
-    pub model_map: Option<cam::heightmap::HeightMap>,
     /// The depth check, as `cam.simulate` reports it ([`program_over_depth`]): the over-deep
     /// moves and the deepest of them.
     pub over_depth: Vec<cam::simulate::OverDepth>,
@@ -274,7 +273,7 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("cam.operation.laser_engrave", "Laser Engrave", op_laser_engrave).at("MANUFACTURE", "LASER").icon("cam").params(OP_PARAMS),
     CommandSpec::new("cam.tool.add", "Add Tool", tool_add).at("MANUFACTURE", "SETUP")
         .icon("cam")
-        .params("name; kind: flat | ball | bull | chamfer | drill | spot | tapered_ball; diameter (mm); corner_radius? (bull); tip_angle_deg? (chamfer, drill, spot; default 90 / 118); tip_radius? and taper_angle_deg? (tapered_ball); number? (T word); flute_length?, overall_length?, shank_diameter?, holder_diameter?, flutes?; feeds?: {spindle_rpm, cutting, plunge, ramp, lead_in, lead_out, retract, clockwise, coolant: flood | mist | air | through_tool | off}: adds a tool to the design's library. Returns the tool with its id"),
+        .params("name; kind: flat | ball | bull | chamfer | drill | spot | tapered_ball; diameter (mm); corner_radius? (bull); tip_angle_deg? (chamfer, drill, spot; default 90 / 118); tip_radius? and taper_angle_deg? (tapered_ball); number? (T word); flute_length?, overall_length?, shank_diameter?, holder_diameter?, flutes?; center_cutting?: bool (whether the tool may go straight down into solid material; default true for drills, pointed tools and ball ends, false for flat and bull); feeds?: {spindle_rpm, cutting, plunge, ramp, lead_in, lead_out, retract, clockwise, coolant: flood | mist | air | through_tool | off}: adds a tool to the design's library. Returns the tool with its id"),
     CommandSpec::new("cam.tool.kit", "Tool Kit", tool_kit)
         .at("MANUFACTURE", "SETUP")
         .icon("cam")
@@ -284,13 +283,13 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("cam.tool.list", "Tools", tool_list).icon("cam").params("lists the tool library").noundo(),
     CommandSpec::new("cam.setup.create", "Create Setup", setup_create).at("MANUFACTURE", "SETUP")
         .icon("cam")
-        .params("name?; bodies?: body names to machine (default all); fixtures?: body names to avoid; wcs?: {origin: [x,y,z], z: [x,y,z], x: [x,y,z]} in design coordinates (default the design's origin and axes); stock?: {mode: relative_box, x_neg, x_pos, y_neg, y_pos, z_neg, z_pos} | {mode: fixed_box, min, max} | {mode: relative_cylinder, axis: x|y|z, radial, start, end} | {mode: fixed_cylinder, axis, radius, start, end} | {mode: from_setup, setup?: id (default the setup before)}: what the earlier setup's operations left, for rest machining the other side (default a box 1 mm around the model, flush at the bottom, for the first setup; from_setup for every later one); flip?: x | y: the WCS of the setup before turned over about its x or y axis, the origin at the turned-over stock's front-left top corner (machining the bottom: every operation is measured from this origin); origin?: [x,y,z] | {point: construction point name}: the origin at this coordinate (design coordinates, axes kept; what picking a point on the model gives) or at a point the designer placed; origin_at?: {of: stock | model, x: left | center | right, y: front | center | back, z: top | middle | bottom} (default the stock's top front-left corner): the origin at that point of the stock's or the model's box, in the setup's axes; a fixed stock stays where it is; machine?: three_axis | four_axis_a | trunnion_ac | trunnion_bc | head_head_bc | carvera | carvera_4axis | carvera_air | carvera_air_4axis | z1 | z1_4axis or a machine object (cam.machine.list); program?: name for the post. Returns the setup with its id and the resolved stock"),
+        .params("name?; bodies?: body names to machine (default all); fixtures?: body names to avoid; wcs?: {origin: [x,y,z], z: [x,y,z], x: [x,y,z]} in design coordinates (default the design's origin and axes); stock?: {mode: relative_box, x_neg, x_pos, y_neg, y_pos, z_neg, z_pos} | {mode: fixed_box, min, max} | {mode: relative_cylinder, axis: x|y|z, radial, start, end} | {mode: fixed_cylinder, axis, radius, start, end} | {mode: from_setup, setup?: id (default the setup before)}: what the earlier setup's operations left, for rest machining the other side (default a box 1 mm around the model, flush at the bottom, for the first setup; from_setup for every later one); flip?: x | y: the WCS of the setup before turned over about its x or y axis, the origin at the turned-over stock's front-left top corner (machining the bottom: every operation is measured from this origin); origin?: [x,y,z] | {point: construction point name}: the origin at this coordinate (design coordinates, axes kept; what picking a point on the model gives) or at a point the designer placed; origin_at?: {of: stock | model, x: left | center | right, y: front | center | back, z: top | middle | bottom} (default the stock's top front-left corner): the origin at that point of the stock's or the model's box, in the setup's axes; a fixed stock stays where it is; machine?: three_axis | four_axis_a | trunnion_ac | trunnion_bc | head_head_bc | a1s_atc | a1s (each also _4axis, _mql, _4axis_mql) | carvera | carvera_4axis | carvera_air | carvera_air_4axis | z1 | z1_4axis or a machine object (cam.machine.list); program?: name for the post. Returns the setup with its id and the resolved stock"),
     CommandSpec::new("cam.setup.set", "Edit Setup", setup_set).icon("cam").params("setup: id; any cam.setup.create field (flip: x | y turns the setup's WCS over, the origin at the stock's new front-left top corner): changes a setup; its toolpaths, and those of setups that carry its stock over, show as stale"),
     CommandSpec::new("cam.setup.remove", "Remove Setup", setup_remove).icon("cam").params("setup: id: removes a setup and its operations"),
     CommandSpec::new("cam.setup.list", "Setups", setup_list).icon("cam").params("lists the setups with their operations").noundo(),
     CommandSpec::new("cam.machine.set", "Set Machine", machine_set).at("MANUFACTURE", "SETUP")
         .icon("cam")
-        .params("setup: id; machine: a preset (cam.machine.list: three_axis … carvera, carvera_air, z1, each with a _4axis variant) or a full machine object; tcp?: bool (the control has tool-centre-point control); rapid_feed?; linearisation_tolerance?; max_rotary_step_deg?; limits?: {A: [min,max], C: [min,max]}: sets the setup's machine"),
+        .params("setup: id; machine: a preset (cam.machine.list: three_axis … a1s_atc, a1s, carvera, carvera_air, z1, each with a _4axis variant) or a full machine object, or a preset with fields changed ({preset: carvera, cooling: [air, mist]}: with an oil-mist unit fitted); tcp?: bool (the control has tool-centre-point control); rapid_feed?; linearisation_tolerance?; max_rotary_step_deg?; limits?: {A: [min,max], C: [min,max]}: sets the setup's machine"),
     CommandSpec::new("cam.machine.list", "Machines", machine_list).icon("cam").params("lists every known machine: the ones SolidCraft ships and the design's own, each with its numbers, aliases, options, tool kit, sources and notes").noundo(),
     CommandSpec::new("cam.machine.define", "Define Machine", machine_define)
         .icon("cam")
@@ -386,6 +385,8 @@ fn merge_json(base: &mut Value, over: &Value, skip: &[&str]) {
 fn tool_json(t: &Tool, uses: usize) -> Value {
     let mut v = serde_json::to_value(t).unwrap_or(Value::Null);
     v["uses"] = json!(uses);
+    // Said or not, what the checks go by.
+    v["center_cutting"] = json!(t.cuts_at_centre());
     v
 }
 
@@ -486,7 +487,10 @@ fn tool_set(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         current.kind
     };
-    let mut v = serde_json::to_value(&Tool { kind, ..current.clone() }).map_err(|e| EngineError::Other(e.to_string()))?;
+    // Whether the old kind cut at its centre says nothing of the new one.
+    let same = std::mem::discriminant(&kind) == std::mem::discriminant(&current.kind);
+    let center_cutting = current.center_cutting.filter(|_| same);
+    let mut v = serde_json::to_value(&Tool { kind, center_cutting, ..current.clone() }).map_err(|e| EngineError::Other(e.to_string()))?;
     merge_json(&mut v, p, &["id", "tool", "kind", "corner_radius", "tip_angle_deg", "tip_radius", "taper_angle_deg"]);
     let tool: Tool = serde_json::from_value(v).map_err(|e| bad(cmd, format!("tool fields: {e}")))?;
     tool.validate().map_err(|e| engine_err(cmd, e))?;
@@ -790,9 +794,9 @@ fn place_origin(s: &Session, st: &mut Setup, p: &Value, cmd: &str) -> Result<()>
         }
         Stock::FixedCylinder { axis, start, end, .. } => {
             let (along, across) = match axis {
-                cam::setup::Axis::X => (d.x, d.y.hypot(d.z)),
-                cam::setup::Axis::Y => (d.y, d.x.hypot(d.z)),
-                cam::setup::Axis::Z => (d.z, d.x.hypot(d.y)),
+                cam::setup::Axis::X => (d.x, d.y.det_hypot(d.z)),
+                cam::setup::Axis::Y => (d.y, d.x.det_hypot(d.z)),
+                cam::setup::Axis::Z => (d.z, d.x.det_hypot(d.y)),
             };
             if across > 1e-6 {
                 return Err(bad(cmd, "a fixed cylinder stock lies on the WCS axis: the origin can only move along it (or use a relative cylinder)"));
@@ -910,7 +914,7 @@ fn machine_list(s: &mut Session, _p: &Value) -> Result<Value> {
     let own: Vec<String> = s.doc.manufacture.machines.iter().filter_map(|f| f.entries().ok()).flatten().map(|e| e.id).collect();
     let known = known_machines(s);
     Ok(
-        json!({"machines": known.iter().map(|e| (e, &e.machine)).map(|(e, m)| json!({"preset": e.id, "aliases": e.aliases, "summary": e.summary, "option_of": e.base, "kit": e.kit, "from": if own.contains(&e.id) { "design" } else { "shipped" }, "sources": e.sources, "notes": e.notes, "name": m.name, "vendor": m.vendor, "model": m.model, "axes": m.axis_count(), "tcp": m.tcp, "post": m.post, "laser": m.laser, "work_area_mm": m.work_area, "spindle_rpm_max": m.spindle_rpm_max, "spindle_power_w": m.spindle_power_w, "axis_force_n": m.axis_force_n, "axis_drive": m.axis_drive, "max_feed": m.max_feed, "tool_changer": m.tool_changer, "collets_mm": m.collets, "rotary_capacity_mm": m.rotary_capacity, "rotaries": m.rotaries().iter().map(|r| json!({"name": r.name.to_string(), "direction": r.direction, "on_table": r.on_table, "min_deg": r.min_deg, "max_deg": r.max_deg})).collect::<Vec<_>>(), "machine": m})).collect::<Vec<_>>(), "kits": cam::kits::KITS, "format": "docs/cam-machines.md"}),
+        json!({"machines": known.iter().map(|e| (e, &e.machine)).map(|(e, m)| json!({"preset": e.id, "aliases": e.aliases, "summary": e.summary, "option_of": e.base, "kit": e.kit, "from": if own.contains(&e.id) { "design" } else { "shipped" }, "sources": e.sources, "notes": e.notes, "name": m.name, "vendor": m.vendor, "model": m.model, "axes": m.axis_count(), "tcp": m.tcp, "post": m.post, "laser": m.laser, "work_area_mm": m.work_area, "spindle_rpm_max": m.spindle_rpm_max, "spindle_power_w": m.spindle_power_w, "axis_force_n": m.axis_force_n, "axis_drive": m.axis_drive, "max_feed": m.max_feed, "tool_changer": m.tool_changer, "collets_mm": m.collets, "cooling": m.cooling, "rotary_capacity_mm": m.rotary_capacity, "rotaries": m.rotaries().iter().map(|r| json!({"name": r.name.to_string(), "direction": r.direction, "on_table": r.on_table, "min_deg": r.min_deg, "max_deg": r.max_deg})).collect::<Vec<_>>(), "machine": m})).collect::<Vec<_>>(), "kits": cam::kits::KITS, "format": "docs/cam-machines.md"}),
     )
 }
 
@@ -1713,7 +1717,7 @@ fn operation_kinds(_s: &mut Session, p: &Value) -> Result<Value> {
             "tolerance": 0.01, "stock_to_leave_radial": 0.0, "stock_to_leave_axial": 0.0, "rest_machining": false,
             "orientation": "{origin, z, x} relative to the WCS (3+2 work)",
         },
-        "notes": ["a parameter at 0 means its default (40 % of the diameter for a roughing stepover, 10 % for finishing, half the diameter for a stepdown)", "direction: climb | conventional | both (both = zigzag, no retract between passes)"],
+        "notes": ["a parameter at 0 means its default (40 % of the diameter for a roughing stepover, 10 % for finishing, half the diameter for a stepdown)", "direction: climb | conventional | both (both = zigzag, no retract between passes)", "ring_order (pocket2d, pocket3d): by_depth (every part of a level cleared evenly, ring depth by ring depth) | by_area (one part of it finished before the next: fewer retracts and entries, but one side is cleared while the other still stands)"],
     }))
 }
 
@@ -1926,7 +1930,7 @@ fn resolve_geometry(
             if n.z.abs() < 0.99 {
                 notice.issue(Issue::warning(
                     "sketch_not_level",
-                    format!("sketch {} is tilted {:.1}° from the tool axis", sk.name, n.z.abs().clamp(-1.0, 1.0).acos().to_degrees()),
+                    format!("sketch {} is tilted {:.1}° from the tool axis", sk.name, n.z.abs().clamp(-1.0, 1.0).det_acos().to_degrees()),
                 ));
             }
         }
@@ -1976,7 +1980,7 @@ fn resolve_geometry(
                                 "face_not_level",
                                 format!(
                                     "the face at {pt:?} is tilted {:.1}° from the tool axis; its loops are projected",
-                                    n.z.abs().clamp(-1.0, 1.0).acos().to_degrees()
+                                    n.z.abs().clamp(-1.0, 1.0).det_acos().to_degrees()
                                 ),
                             ));
                         }
@@ -2240,7 +2244,13 @@ fn compute(pr: Prepared, rest: Option<&cam::simulate::StockMap>) -> Generated {
         rep.add_to(&mut notice);
     }
     // To the WCS.
-    let tp_wcs = tp.transformed(|p| orient.to_world(p), |a| orient.dir_to_world(a));
+    let mut tp_wcs = tp.transformed(|p| orient.to_world(p), |a| orient.dir_to_world(a));
+    // (The stock is in the setup's frame: a tilted operation's entries are not.)
+    if let Some(stock) = rest.filter(|_| op.orientation.is_none())
+        && let Err(e) = cam::ops::ramp_finishing_entries(&op, &tool, &mut tp_wcs, stock, &mut notice)
+    {
+        notice.issue(Issue::error("generation_failed", e.to_string()));
+    }
     let stats = tp_wcs.stats(machine.rapid_feed, None);
     if op.kind.axes() > machine.axis_count() {
         notice.issue(
@@ -2531,7 +2541,13 @@ impl GenerateJob {
                     Step::Generate { id, name, kind, tool_id, oriented, prepared } => {
                         report(GenerateEvent::Started(id));
                         let tool = prepared.tool.clone();
-                        let g = Arc::new(compute(*prepared, job.stock_map.as_ref()));
+                        let op = prepared.op.clone();
+                        let mut g = compute(*prepared, job.stock_map.as_ref());
+                        // The stock is in the setup's frame: a tilted operation's entries are not.
+                        if let Some(issue) = cam::ops::check_entries(&op, &tool, &g.toolpath, job.stock_map.as_ref().filter(|_| !oriented)) {
+                            g.notice.issue(issue);
+                        }
+                        let g = Arc::new(g);
                         if !oriented && needed {
                             sweep(&mut job.stock_map, &tool, &g.toolpath);
                         }
@@ -2962,8 +2978,14 @@ fn simulate_show(s: &mut Session, p: &Value) -> Result<Value> {
         let (_, report_stock, _) = start_stock(s, &st, None, 0.05).map_err(|e| bad(cmd, e.to_string()))?;
         let (over_depth, steps) = program_over_depth(&st, &ops, &report_stock);
         let over_depth_worst = cam::simulate::OverDepthWorst::of(&over_depth, &ops, &steps);
-        let sim = cam::simulate::Simulator::with_stock(shape, stock, ops, st.machine.rapid_feed).map_err(|e| engine_err(cmd, e))?;
-        s.cam.simulator = Some(SimulatorState { setup: id, stamp, sim: Box::new(sim), model_map, over_depth, over_depth_worst });
+        // What each operation was asked to take from the model is no gouge, as in `cam.simulate`.
+        let allow = |id: u64| st.operations.iter().find(|o| o.id == id).map(cam::simulate::CutAllowance::of).unwrap_or_default();
+        let allowed = ops.iter().map(|o| allow(o.id)).collect();
+        let mut sim = cam::simulate::Simulator::with_stock(shape, stock, ops, st.machine.rapid_feed).map_err(|e| engine_err(cmd, e))?;
+        if let Some(m) = model_map {
+            sim.check_against(m, allowed);
+        }
+        s.cam.simulator = Some(SimulatorState { setup: id, stamp, sim: Box::new(sim), over_depth, over_depth_worst });
     }
     let Some(state) = s.cam.simulator.as_mut() else { return Err(EngineError::Other("simulator missing".into())) };
     let sim = &mut state.sim;
@@ -3022,10 +3044,7 @@ fn simulate_show(s: &mut Session, p: &Value) -> Result<Value> {
     let to_design = |p: Vec3| wcs.to_world(p);
     let stock_mesh = transform_mesh_full(&sim.stock_mesh(1), &to_design, &|d| wcs.dir_to_world(d));
     // Gouges so far: the stock against the model's own Z-map on the same grid.
-    let gouge_map = match &state.model_map {
-        Some(mm) => cam::simulate::gouge_mesh(&sim.stock, mm, 0.05),
-        None => Mesh::default(),
-    };
+    let gouge_map = sim.gouge_mesh();
     let gouge_cells = gouge_map.triangles.iter().zip(&gouge_map.tri_face).filter(|(_, f)| **f == 0).count() / 2;
     let gouge_mesh = transform_mesh_full(&gouge_map, &to_design, &|d| wcs.dir_to_world(d));
     let tool_mesh = transform_mesh_full(&sim.tool_mesh(), &to_design, &|d| wcs.dir_to_world(d));

@@ -10,6 +10,7 @@
 //!
 //! Everything is measured in the setup's frame (its WCS): +z is the tool axis of the main setup.
 
+use cad_geom::det::DetMath;
 use cad_values::{Vec2, Vec3};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -177,8 +178,8 @@ pub fn plan(bodies: &[BodyInput], analysis: &Analysis, machine: &Machine, opts: 
     let mut sector: Vec<Option<(f64, Vec3)>> = vec![None; SECTORS];
     for p in &points {
         let (dx, dy) = (p.x - mid.x, p.y - mid.y);
-        let r = dx.hypot(dy);
-        let k = (((dy.atan2(dx) + std::f64::consts::PI) / std::f64::consts::TAU * SECTORS as f64) as usize).min(SECTORS - 1);
+        let r = dx.det_hypot(dy);
+        let k = (((dy.det_atan2(dx) + std::f64::consts::PI) / std::f64::consts::TAU * SECTORS as f64) as usize).min(SECTORS - 1);
         if let Some(slot) = sector.get_mut(k)
             && slot.is_none_or(|(best, _)| r > best)
         {
@@ -186,7 +187,7 @@ pub fn plan(bodies: &[BodyInput], analysis: &Analysis, machine: &Machine, opts: 
         }
     }
     let rim: Vec<Vec3> = sector.iter().flatten().map(|(_, p)| *p).collect();
-    let perimeter: f64 = rim.iter().zip(rim.iter().cycle().skip(1)).map(|(a, b)| (a.x - b.x).hypot(a.y - b.y)).sum();
+    let perimeter: f64 = rim.iter().zip(rim.iter().cycle().skip(1)).map(|(a, b)| (a.x - b.x).det_hypot(a.y - b.y)).sum();
     let mut edge_z: Vec<f64> = rim.iter().map(|p| p.z).collect();
     edge_z.sort_by(f64::total_cmp);
     let pct = |q: f64| edge_z.get(((edge_z.len().saturating_sub(1)) as f64 * q).round() as usize).copied().unwrap_or(0.0);
@@ -486,7 +487,7 @@ impl Beam<'_> {
             if *s > end || *i <= 0.0 {
                 continue;
             }
-            delta += (end - s).powi(2) / (self.modulus * i) * ds;
+            delta += (end - s).det_powi(2) / (self.modulus * i) * ds;
             if *i < weakest.0 {
                 weakest = (*i, *t, *s);
             }
@@ -589,7 +590,7 @@ fn pin_strategy(cyls: &[Cyl], flats: &[Flat], beam: &Beam, points: &[Vec3], anal
         // tightened, both clamped faces, at the washers' mean radius.
         let washer = (rim - 1.5).clamp(h.radius + 1.5, rim.max(h.radius + 1.5));
         let bolt = (h.radius * 2.0 - 0.3).max(1.0);
-        let preload = 0.6 * BOLT_PROOF_MPA * std::f64::consts::FRAC_PI_4 * (0.82 * bolt).powi(2);
+        let preload = 0.6 * BOLT_PROOF_MPA * std::f64::consts::FRAC_PI_4 * (0.82 * bolt).det_powi(2);
         let torque = clamped.max(1) as f64 * CLAMP_FRICTION * preload * (h.radius + washer) * 0.5 / 1000.0;
         let lever = rim + bend.overhang;
         let slip = if lever > 0.0 { torque * 1000.0 / lever } else { f64::INFINITY };

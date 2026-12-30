@@ -3,6 +3,7 @@
 //! with serde; the engine owns it in the document and the operations' toolpaths are computed
 //! from it by [`crate::ops`].
 
+use cad_geom::det::DetMath;
 use cad_values::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::Aabb3;
@@ -101,7 +102,7 @@ impl StockShape {
                 [b.min.y.abs(), b.max.y.abs()]
                     .iter()
                     .fold(0.0_f64, |m, y| m.max(*y))
-                    .hypot([b.min.z.abs(), b.max.z.abs()].iter().fold(0.0_f64, |m, z| m.max(*z)))
+                    .det_hypot([b.min.z.abs(), b.max.z.abs()].iter().fold(0.0_f64, |m, z| m.max(*z)))
             }
         }
     }

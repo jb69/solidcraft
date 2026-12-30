@@ -6788,6 +6788,7 @@ dependencies = [
 name = "solidcraft-cam"
 version = "0.77.0"
 dependencies = [
+ "cad-geom",
  "cad-values",
  "log",
  "rayon",

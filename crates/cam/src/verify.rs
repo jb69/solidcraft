@@ -12,6 +12,7 @@
 //! A toolpath that turns the tool as it cuts, or a laser, is not in the maps. What it may have
 //! cut is reported as not checked, never as right.
 
+use cad_geom::det::DetMath;
 use std::collections::{BTreeMap, HashMap};
 
 use cad_values::{Vec2, Vec3};
@@ -348,7 +349,7 @@ impl Check<'_> {
                     // The first column beside the wall is as near as the maps can tell.
                     return Some(if t <= cell { 0.0 } else { t });
                 }
-                (n.z > -0.5 && v.body.get(i, j).is_some_and(|m| m <= q.z + tol)).then(|| t.hypot(up))
+                (n.z > -0.5 && v.body.get(i, j).is_some_and(|m| m <= q.z + tol)).then(|| t.det_hypot(up))
             };
             let mut t = cell;
             while t < left && t < 1e4 * cell {
@@ -437,7 +438,7 @@ impl Check<'_> {
             for ring in [0.5, 0.98] {
                 for k in 0..24 {
                     let a = std::f64::consts::TAU * f64::from(k) / 24.0;
-                    if fits(base + Vec2::new(a.cos(), a.sin()) * (r * ring)) {
+                    if fits(base + Vec2::new(a.det_cos(), a.det_sin()) * (r * ring)) {
                         return false;
                     }
                 }
@@ -524,7 +525,7 @@ pub fn verify(
         b2.add(Vec2::new(b.max.x, b.max.y));
         let grid = HeightMap::new(b2.inflated(cell), cell, b.max.z)?;
         let body = model_map(&mesh, &grid, b.min.z - 1.0 - 4.0 * cell);
-        let mut map = StockMap { map: grid, bottom: b.min.z, floor: None };
+        let mut map = StockMap { map: grid, bottom: b.min.z, floor: None, allowed: None };
         let mut by = vec![0u16; map.map.z.len()];
         for &k in list {
             let Some(op) = ops.get(k) else { continue };

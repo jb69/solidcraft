@@ -33,10 +33,11 @@ guessing, and fix issues before posting. `docs/cam.md` is the reference.
    machine files (`docs/cam-machines.md`): each entry has its numbers, options, tool kit, `sources`
    and `notes`; read the notes. For a machine that isn't listed, write its file from the maker's
    specification and add it with `cam.machine.define {machine_file}`, then name its id on the setup (4/5-axis work needs a
-   4/5-axis machine on the setup and the `fiveaxis` post). For a Makera Carvera, Carvera Air
-   or Z1 put the preset on the setup (`machine: "carvera"`, `"carvera_air"`, `"z1"`, or the
-   `_4axis` variant with the rotary module) and start the library with
-   `cam.tool.kit {material}`: the generate and post notices then check speeds, feeds, collets,
+   4/5-axis machine on the setup and the `fiveaxis` post). For a Makera A1S,
+   Carvera, Carvera Air or Z1 put the preset on the setup (`machine: "a1s_atc"`, `"a1s"`,
+   `"carvera"`, `"carvera_air"`, `"z1"`, or the `_4axis` variant with the rotary module; `_mql` on
+   an A1S with the oil-mist unit, only when they say they have it) and start the library with
+   `cam.tool.kit {material}`: the generate and post notices then check speeds, feeds, collets, cooling,
    the work area and tool changes against the machine, and `cam.post` writes the `makera`
    dialect (`.cnc`) by itself.
 
@@ -67,6 +68,7 @@ top two and why; their fixtures and priorities decide a close call.
 ## Build
 - **Tools** first: `cam.tool.add {name, kind, diameter, flute_length, overall_length, feeds}`.
   Kinds: `flat`, `ball`, `bull` (+ `corner_radius`), `chamfer`, `drill`, `spot`, `tapered_ball`.
+  A flat or bull tool may not plunge or drill unless `center_cutting: true`: ask, never assume it.
 - **Setup**: `cam.setup.create {name, stock, machine?, wcs?}`. Relative stock is the default
   (1 mm around, flush at the bottom); set `z_pos` for a facing allowance.
 - **Both sides**: a second setup `cam.setup.create {name: Bottom, flip: x}` turns the part over

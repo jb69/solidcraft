@@ -2,6 +2,7 @@
 //! the radial frame of a rotary pass. A frame maps local coordinates (x along `x`, y along `y`,
 //! z along the tool axis `z`) to world coordinates and back.
 
+use cad_geom::det::DetMath;
 use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
@@ -99,12 +100,12 @@ impl Frame {
 
 /// `v` rotated by `angle` about the unit vector `axis` (Rodrigues).
 pub fn rotate(v: Vec3, axis: Vec3, angle: f64) -> Vec3 {
-    let (s, c) = angle.sin_cos();
+    let (s, c) = angle.det_sin_cos();
     v * c + axis.cross(v) * s + axis * (axis.dot(v) * (1.0 - c))
 }
 
 /// The angle between two directions, in radians (0 for parallel, π for opposite).
 pub fn angle_between(a: Vec3, b: Vec3) -> f64 {
     let d = a.dot(b) / (a.len() * b.len());
-    if d.is_finite() { d.clamp(-1.0, 1.0).acos() } else { 0.0 }
+    if d.is_finite() { d.clamp(-1.0, 1.0).det_acos() } else { 0.0 }
 }

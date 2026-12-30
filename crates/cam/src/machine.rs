@@ -3,11 +3,13 @@
 //! positions, the choice between the two solutions, and the linearisation of multi-axis moves
 //! for controls without tool-centre-point control.
 
+use cad_geom::det::DetMath;
 use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
 
 use crate::frame::rotate;
+use crate::tool::Coolant;
 use crate::toolpath::{Move, Toolpath};
 use crate::{CamError, Result};
 
@@ -162,6 +164,9 @@ pub struct Machine {
     pub tool_changer: ToolChanger,
     /// Shank diameters the collets take, mm (empty: any).
     pub collets: Vec<f64>,
+    /// The cooling fitted (`air`, `mist`…; empty: not known). A tool that asks for another kind
+    /// is reported.
+    pub cooling: Vec<Coolant>,
     /// A rotary module's stock capacity, diameter and length (mm), when one is fitted.
     pub rotary_capacity: Option<(f64, f64)>,
     /// The laser module, when the machine has (or takes) one.
@@ -197,6 +202,7 @@ impl Default for Machine {
             max_feed: 0.0,
             tool_changer: ToolChanger::Unknown,
             collets: Vec::new(),
+            cooling: Vec::new(),
             rotary_capacity: None,
             laser: None,
             tcp: false,
@@ -225,6 +231,14 @@ impl Machine {
     /// A head-head machine: the spindle swivels about B then C (both on the head).
     pub fn head_head_bc() -> Machine {
         Machine::preset("head_head_bc").unwrap_or_default()
+    }
+    /// Makera A1S with the automatic tool changer (`machines/makera-a1s-atc.json`).
+    pub fn makera_a1s_atc() -> Machine {
+        Machine::preset("a1s_atc").unwrap_or_default()
+    }
+    /// Makera A1S (`machines/makera-a1s.json`).
+    pub fn makera_a1s() -> Machine {
+        Machine::preset("a1s").unwrap_or_default()
     }
     /// Makera Carvera (`machines/makera-carvera.json`).
     pub fn makera_carvera() -> Machine {
@@ -286,6 +300,16 @@ impl Machine {
     /// The feed the machine can move at for `feed`, and whether it had to be changed.
     pub fn clamp_feed(&self, feed: f64) -> (f64, bool) {
         if self.max_feed > 0.0 && feed > self.max_feed { (self.max_feed, true) } else { (feed, false) }
+    }
+
+    /// Whether the machine can cool the way `coolant` asks. One whose cooling is not known can.
+    pub fn cools_with(&self, coolant: Coolant) -> bool {
+        coolant == Coolant::Off || self.cooling.is_empty() || self.cooling.contains(&coolant)
+    }
+
+    /// Whether an oil-mist unit is known to be fitted.
+    pub fn has_mist(&self) -> bool {
+        self.cooling.contains(&Coolant::Mist)
     }
 
     /// Whether the machine's limits are known: its work area and top spindle speed are set (a
@@ -397,6 +421,27 @@ impl Machine {
                     .limit(serde_json::json!(self.collets)),
                 );
             }
+        }
+        if !self.cools_with(f.coolant) {
+            let has: Vec<&str> = self.cooling.iter().map(|c| c.name()).collect();
+            let instead = self.cooling.first().copied().unwrap_or(Coolant::Off);
+            // Flood is what a tool says when nobody chose: worth knowing, not a fault.
+            let issue = if f.coolant == Coolant::Flood { Issue::info } else { Issue::warning };
+            out.push(
+                issue(
+                    "coolant",
+                    format!(
+                        "T{} {} asks for {} cooling; the {who} has {}. Change the tool's cooling, or the machine's when it is fitted",
+                        tool.number,
+                        tool.name,
+                        f.coolant.name(),
+                        has.join(" and ")
+                    ),
+                )
+                .parameter("feeds.coolant", serde_json::json!(f.coolant))
+                .limit(serde_json::json!(self.cooling))
+                .suggest(serde_json::json!({"command": "cam.tool.set", "tool": tool.id, "feeds": {"coolant": instead}})),
+            );
         }
         if let Some((lo, hi)) = toolpath.bounds() {
             let ext = hi - lo;
@@ -585,7 +630,7 @@ pub fn inverse_angles(k: &Kinematics, t: Vec3, tol: f64) -> Result<[(f64, f64); 
             // Angle from z to t about d.
             let tp = (t - d * t.dot(d)).normalized().unwrap_or(z);
             let zp = (z - d * z.dot(d)).normalized().unwrap_or(z);
-            let ang = zp.cross(tp).dot(d).atan2(zp.dot(tp)).to_degrees();
+            let ang = zp.cross(tp).dot(d).det_atan2(zp.dot(tp)).to_degrees();
             let sign = if rotary.on_table { -1.0 } else { 1.0 };
             let a = sign * ang;
             Ok([(a, 0.0), (a, 0.0)])
@@ -630,8 +675,8 @@ fn solve_two_axes(k: &Kinematics, primary: &RotaryAxis, secondary: &RotaryAxis, 
         if ratio.abs() > 1.0 + 1e-9 {
             return None;
         }
-        let phi = cc.atan2(bb);
-        let delta = ratio.clamp(-1.0, 1.0).acos();
+        let phi = cc.det_atan2(bb);
+        let delta = ratio.clamp(-1.0, 1.0).det_acos();
         let mut sols = Vec::new();
         for a in [phi + delta, phi - delta] {
             let tilted = rotate(z, tilt_axis, a);
@@ -639,7 +684,7 @@ fn solve_two_axes(k: &Kinematics, primary: &RotaryAxis, secondary: &RotaryAxis, 
             let tp = (tilted - spin_axis * tilted.dot(spin_axis)).normalized();
             let tt = (t - spin_axis * t.dot(spin_axis)).normalized();
             let c = match (tp, tt) {
-                (Some(tp), Some(tt)) => tp.cross(tt).dot(spin_axis).atan2(tp.dot(tt)),
+                (Some(tp), Some(tt)) => tp.cross(tt).dot(spin_axis).det_atan2(tp.dot(tt)),
                 _ => 0.0,
             };
             let _ = tilt_first;

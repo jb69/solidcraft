@@ -6,6 +6,7 @@
 //! Everything is measured in the setup's frame (its WCS), whose +z is the tool axis: "up" is
 //! towards the spindle, a floor faces +z, a wall is square to it.
 
+use cad_geom::det::DetMath;
 use std::collections::HashMap;
 
 use cad_values::{Vec2, Vec3};
@@ -222,7 +223,7 @@ pub fn analyze(bodies: &[BodyInput], machine: &Machine, stock: Option<(Vec3, Vec
             Surface::Plane { normal } => {
                 let n = normal.normalized().unwrap_or(mean_n);
                 let c = n.dot(up);
-                let slope = c.clamp(-1.0, 1.0).acos().to_degrees();
+                let slope = c.clamp(-1.0, 1.0).det_acos().to_degrees();
                 let role = if c > 0.999 {
                     if (acc.zmax - top).abs() <= flat { "top" } else { "floor" }
                 } else if c < -0.999 {
@@ -660,6 +661,9 @@ pub fn analyze(bodies: &[BodyInput], machine: &Machine, stock: Option<(Vec3, Vec
         limits.insert("largest_shank_mm".into(), json!(largest));
         limits.insert("collets_mm".into(), json!(machine.collets));
     }
+    if !machine.cooling.is_empty() {
+        limits.insert("cooling".into(), json!(machine.cooling));
+    }
     if let crate::machine::ToolChanger::Automatic { slots } = machine.tool_changer {
         limits.insert("tool_slots".into(), json!(slots));
     }
@@ -818,7 +822,7 @@ pub(crate) fn angular_span(bodies: &[BodyInput], bi: usize, tris: &[usize], orig
         .flat_map(|ps| ps.into_iter())
         .map(|p| {
             let d = p - origin;
-            d.dot(v).atan2(d.dot(u))
+            d.dot(v).det_atan2(d.dot(u))
         })
         .filter(|a| a.is_finite())
         .collect();

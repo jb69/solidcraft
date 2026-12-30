@@ -2,6 +2,7 @@
 //! 2.5D toolpaths need: area and orientation, containment, scanline clipping, segment tests,
 //! simplification and a grid for nearest-segment distance queries.
 
+use cad_geom::det::DetMath;
 use cad_values::Vec2;
 use solidcraft_geom::Aabb2;
 use solidcraft_geom::prelude::*;
@@ -200,9 +201,26 @@ pub fn segment_crosses_set(set: &[Poly], a: Vec2, b: Vec2, tol: f64) -> bool {
     false
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What the searches below looked at on this thread, for tests of how work grows (a time
+    /// limit fails on a busy machine).
+    pub(crate) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts `n` edges or grid cells looked at. Does nothing outside tests.
+#[inline]
+pub(crate) fn count_looks(n: usize) {
+    #[cfg(test)]
+    LOOKED_AT.with(|c| c.set(c.get() + n));
+    #[cfg(not(test))]
+    let _ = n;
+}
+
 /// Whether the segment `a`–`b` lies inside the region: its midpoint is inside and it crosses
 /// no boundary edge (with its ends allowed on the boundary).
 pub fn segment_inside(set: &[Poly], a: Vec2, b: Vec2, tol: f64) -> bool {
+    count_looks(set.iter().map(Vec::len).sum());
     set_contains(set, a.lerp(b, 0.5)) && !segment_crosses_set(set, a, b, tol)
 }
 
@@ -447,6 +465,7 @@ impl SegmentGrid {
                         continue;
                     }
                     if let Some(cell) = self.cells.get(j as usize * self.nx + i as usize) {
+                        count_looks(1 + cell.len());
                         for &k in cell {
                             if let Some((a, b)) = self.segs.get(k as usize) {
                                 best = best.min(point_segment(q, *a, *b).0);
@@ -516,7 +535,7 @@ pub fn arc_segments(radius: f64, angle: f64, tol: f64) -> usize {
     if !(radius.is_finite() && radius > tol) {
         return 1.max((angle.abs() / 1.0).ceil() as usize);
     }
-    let step = 2.0 * (1.0 - tol / radius).clamp(-1.0, 1.0).acos();
+    let step = 2.0 * (1.0 - tol / radius).clamp(-1.0, 1.0).det_acos();
     ((angle.abs() / step.max(1e-6)).ceil() as usize).clamp(1, 100_000)
 }
 

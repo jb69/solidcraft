@@ -1,0 +1,190 @@
+{
+  "format": "solidcraft-machine/1",
+  "id": "a1s",
+  "aliases": [
+    "makera_a1s"
+  ],
+  "summary": "Makera A1S desktop CNC mill: 300 × 200 × 130 mm, 600 W spindle to 24 000 rev/min, quick tool change by hand, optional laser and MQL modules.",
+  "machine": {
+    "name": "Makera A1S",
+    "vendor": "Makera",
+    "model": "A1S",
+    "post": "makera",
+    "kinematics": {
+      "kind": "three_axis"
+    },
+    "rapid_feed": 4000.0,
+    "rotary_rapid_deg_min": 2300.0,
+    "travel_min": null,
+    "travel_max": null,
+    "work_area": [
+      300.0,
+      200.0,
+      130.0
+    ],
+    "gantry_clearance": 120.0,
+    "spindle_rpm_min": 0.0,
+    "spindle_rpm_max": 24000.0,
+    "spindle_power_w": 600.0,
+    "max_feed": 4000.0,
+    "tool_changer": {
+      "kind": "manual"
+    },
+    "collets": [
+      3.175,
+      6.35,
+      6.0,
+      4.0,
+      3.0
+    ],
+    "rotary_capacity": null,
+    "laser": {
+      "power_w": 5.0,
+      "wavelength_nm": 445.0,
+      "builtin": false,
+      "spot_mm": 0.1
+    },
+    "tcp": false,
+    "linearisation_tolerance": 0.01,
+    "max_rotary_step_deg": 5.0,
+    "axis_drive": "closed_loop_stepper",
+    "cooling": [
+      "air"
+    ]
+  },
+  "options": [
+    {
+      "id": "a1s_4axis",
+      "aliases": [
+        "makera_a1s_4axis",
+        "a1s_4th_axis"
+      ],
+      "summary": "With Makera's 4th-axis module: Ø92 × 200 mm.",
+      "machine": {
+        "name": "Makera A1S + 4th axis",
+        "kinematics": {
+          "kind": "four_axis",
+          "rotary": {
+            "name": "A",
+            "direction": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "min_deg": -99999.0,
+            "max_deg": 99999.0,
+            "on_table": true
+          }
+        },
+        "rotary_capacity": [
+          92.0,
+          200.0
+        ]
+      }
+    },
+    {
+      "id": "a1s_mql",
+      "aliases": [
+        "makera_a1s_mql",
+        "a1s_mist"
+      ],
+      "summary": "With Makera's MQL oil-mist unit (needs a compressor).",
+      "machine": {
+        "name": "Makera A1S + MQL",
+        "cooling": [
+          "air",
+          "mist"
+        ]
+      }
+    },
+    {
+      "id": "a1s_4axis_mql",
+      "aliases": [
+        "makera_a1s_4axis_mql"
+      ],
+      "summary": "With Makera's 4th-axis module and its MQL oil-mist unit.",
+      "machine": {
+        "name": "Makera A1S + 4th axis + MQL",
+        "kinematics": {
+          "kind": "four_axis",
+          "rotary": {
+            "name": "A",
+            "direction": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "min_deg": -99999.0,
+            "max_deg": 99999.0,
+            "on_table": true
+          }
+        },
+        "rotary_capacity": [
+          92.0,
+          200.0
+        ],
+        "cooling": [
+          "air",
+          "mist"
+        ]
+      }
+    }
+  ],
+  "kit": "makera_essential",
+  "sources": [
+    {
+      "fields": [
+        "work_area",
+        "gantry_clearance",
+        "spindle_rpm_max",
+        "spindle_power_w",
+        "max_feed",
+        "rapid_feed",
+        "tool_changer",
+        "collets",
+        "laser",
+        "rotary_capacity",
+        "axis_drive",
+        "cooling"
+      ],
+      "from": "Makera's product page for the A1S (https://global.makera.com/en-au/products/makera-a1s-desktop-cnc)",
+      "checked": "2026-12-30"
+    },
+    {
+      "fields": [
+        "cooling"
+      ],
+      "from": "Makera's product page for the MQL unit (https://global.makera.com/en-au/products/minimum-quantity-lubrication)",
+      "checked": "2026-12-30"
+    },
+    {
+      "fields": [
+        "rotary_rapid_deg_min",
+        "laser"
+      ],
+      "from": "The Carvera Air's machine file: the A1S takes the same 4th-axis module, and a laser of the same power and wavelength (the spot size is assumed)",
+      "checked": null
+    }
+  ],
+  "notes": [
+    "Tools are changed by hand (quick change). The A1S ATC (a1s_atc) has the 12-slot changer.",
+    "It is based on the Carvera and uses the Carvera's post. Makera has not published the A1S's G-code, and no SolidCraft program has run on one: check the first program with an air cut.",
+    "Announced to ship from January 2027: the numbers are Makera's published ones, not measured ones.",
+    "Makera gives 4000 mm/min as the top travel speed and no separate cutting limit, so max_feed is that speed.",
+    "The gantry clearance leaves out the 6 mm MDF board on the bed: with the board fitted there is less.",
+    "Makera's page does not give the laser module's spot size or the 4th axis's speed; both are taken from the Carvera Air, which shares the modules.",
+    "The MQL unit needs an oil-free compressor with a tank (at least 90 psi, 6.2 bar) and cutting oil. Makera has not published the command that switches it: the program writes M7 and M9, as for air, so check it on the machine.",
+    "Oil mist hangs in the air: ventilate the room or extract the enclosure. Do not run the dust collector while misting, and never run the laser with the mist on.",
+    "Every drive is a closed-loop stepper and every axis a ball screw: lost steps stop the machine."
+  ]
+}

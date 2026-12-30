@@ -1,5 +1,6 @@
 //! End-to-end tests of the `cam.*` commands on small parts.
 
+use cad_geom::det::DetMath;
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -221,7 +222,7 @@ fn rotary_part_posts_with_a_words() {
     let cuts: Vec<&Value> = tp["moves"].as_array().unwrap().iter().filter(|m| m[0] == "cut").collect();
     assert!(cuts.len() > 20, "{}", cuts.len());
     for m in &cuts {
-        let r = (m[2].as_f64().unwrap().powi(2) + m[3].as_f64().unwrap().powi(2)).sqrt();
+        let r = (m[2].as_f64().unwrap().det_powi(2) + m[3].as_f64().unwrap().det_powi(2)).sqrt();
         assert!((6.9..=10.2).contains(&r), "{m}");
         assert!(m.get(5).is_some(), "tilted move without axis: {m}");
     }
@@ -273,7 +274,7 @@ fn a_rotary_along_y_takes_its_axis_from_the_machine_through_the_setup_origin() {
     assert!(cuts.len() > 20, "{}", cuts.len());
     for m in &cuts {
         // Radial about Y: distance from the Y axis is the surface plus the ball, 7 on the flat.
-        let r = (m[1].as_f64().unwrap().powi(2) + m[3].as_f64().unwrap().powi(2)).sqrt();
+        let r = (m[1].as_f64().unwrap().det_powi(2) + m[3].as_f64().unwrap().det_powi(2)).sqrt();
         assert!((6.9..=10.2).contains(&r), "{m}");
         assert!(m[2].as_f64().unwrap().abs() <= 30.0 + 1e-6, "{m}");
     }
@@ -732,7 +733,7 @@ fn turning_on_the_rotary_axis_faces_grooves_and_threads() {
     let tp = run(&mut s, "cam.toolpath", json!({"operation": thread["id"], "limit": 200000}));
     let cuts: Vec<&Value> = tp["moves"].as_array().unwrap().iter().filter(|m| m[0] == "cut").collect();
     assert!(cuts.len() > 300, "{}", cuts.len());
-    let rmin = cuts.iter().map(|m| (m[2].as_f64().unwrap().powi(2) + m[3].as_f64().unwrap().powi(2)).sqrt()).fold(f64::INFINITY, f64::min);
+    let rmin = cuts.iter().map(|m| (m[2].as_f64().unwrap().det_powi(2) + m[3].as_f64().unwrap().det_powi(2)).sqrt()).fold(f64::INFINITY, f64::min);
     assert!((rmin - (11.0 - depth)).abs() < 0.01, "deepest pass at {rmin}");
     let xs: Vec<f64> = cuts.iter().map(|m| m[1].as_f64().unwrap()).collect();
     assert!(xs.iter().all(|x| *x >= -25.0 - 1e-6 && *x <= -10.0 + 1e-6));
@@ -802,10 +803,11 @@ fn rest_roughing_cuts_only_what_the_larger_tool_left() {
     let rest = run(&mut s, "cam.operation.adaptive3d", with(json!({"tool": small, "stepdown": 3, "rest_machining": true})))["id"].as_u64().unwrap();
     let full = run(&mut s, "cam.operation.adaptive3d", with(json!({"tool": small, "stepdown": 3})))["id"].as_u64().unwrap();
     run(&mut s, "cam.generate", json!({}));
-    let notices = run(&mut s, "cam.notices", json!({}));
-    let length = |id: u64| {
-        let n = notices["notices"].as_array().unwrap().iter().find(|n| n["operation"] == id).unwrap();
-        n["values"]["cutting_length_mm"].as_f64().unwrap_or(0.0)
+    use solidcraft_geom::prelude::*;
+    // The passes alone: ramping down into the hole is longer than the passes in it.
+    let length = |id: u64| -> f64 {
+        let moves = &s.cam.operations[&id].toolpath.moves;
+        moves.windows(2).filter(|w| w[1].kind == solidcraft_cam::toolpath::MoveKind::Cut).map(|w| w[0].to.dist(w[1].to)).sum()
     };
     let (rest_len, full_len) = (length(rest), length(full));
     // The 6 mm tool leaves the pocket's corners and the 6 mm hole; the frame of stock beyond the
@@ -919,9 +921,14 @@ fn a_cut_within_the_operations_tolerance_or_over_cut_is_no_gouge() {
     let sim = run(&mut s, "cam.simulate", json!({"setup": setup}));
     for op in [coarse, over] {
         let r = sim["operations"].as_array().unwrap().iter().find(|o| o["id"] == op).unwrap();
-        assert_eq!(r["report"]["gouge_moves"], 0, "operation {op}: {}", r["notice"]);
+        assert_eq!((&r["report"]["gouge_moves"], &r["report"]["gouge_cells"]), (&json!(0), &json!(0)), "operation {op}: {}", r["notice"]);
     }
-    assert_eq!(sim["total"]["gouge_moves"], 0, "{}", sim["notice"]);
+    assert_eq!((&sim["total"]["gouge_moves"], &sim["total"]["gouge_cells"]), (&json!(0), &json!(0)), "{}", sim["notice"]);
+    let codes: Vec<&str> = sim["notice"]["issues"].as_array().unwrap().iter().filter_map(|i| i["code"].as_str()).collect();
+    assert!(!codes.iter().any(|c| c.starts_with("gouge")), "{codes:?}");
+    // The simulation on screen draws none either.
+    let show = run(&mut s, "cam.simulate.show", json!({"setup": setup, "progress": 1.0}));
+    assert_eq!(show["notice"]["values"]["gouge_cells"], 0, "{show}");
 }
 
 #[test]
@@ -1410,6 +1417,33 @@ fn the_origin_goes_to_a_coordinate_a_point_of_the_stock_or_model_or_a_placed_poi
 }
 
 #[test]
+fn a1s_job_with_mist_is_set_up_checked_and_posted() {
+    let mut s = block();
+    let setup = run(&mut s, "cam.setup.create", json!({"machine": "a1s_atc_mql"}))["id"].as_u64().unwrap();
+    // The kit follows the setup's machine: mist for aluminium.
+    let kit = run(&mut s, "cam.tool.kit", json!({"material": "aluminium"}));
+    assert_eq!((kit["machine"].as_str(), kit["tools"][0]["feeds"]["coolant"].as_str()), (Some("Makera A1S ATC + MQL"), Some("mist")), "{kit}");
+    let flat = kit["tools"][0]["id"].as_u64().unwrap();
+    let face = json!({"setup": setup, "type": "face", "tool": flat, "stepover": 2, "stepdown": 0.5, "heights": {"bottom": {"from": "model_top", "offset": 0}}});
+    run(&mut s, "cam.operation.add", face);
+    let codes =
+        |v: &Value| v["notice"]["issues"].as_array().unwrap().iter().filter_map(|i| i["code"].as_str().map(str::to_string)).collect::<Vec<_>>();
+    run(&mut s, "cam.generate", json!({"setup": setup}));
+    let post = run(&mut s, "cam.post", json!({"allow_unverified": true}));
+    assert_eq!(post["post"], "makera");
+    assert!(codes(&post).iter().any(|c| c == "mist_command") && !codes(&post).iter().any(|c| c == "coolant"), "{}", post["notice"]);
+    // The unit taken off: the tool still asks for mist, and is told so.
+    run(&mut s, "cam.machine.set", json!({"setup": setup, "machine": "a1s_atc"}));
+    run(&mut s, "cam.generate", json!({"setup": setup}));
+    let post = run(&mut s, "cam.post", json!({"allow_unverified": true}));
+    assert!(codes(&post).iter().any(|c| c == "coolant") && !codes(&post).iter().any(|c| c == "mist_command"), "{}", post["notice"]);
+    // A Carvera with the unit: its preset with the cooling changed.
+    run(&mut s, "cam.machine.set", json!({"setup": setup, "machine": {"preset": "carvera", "cooling": ["air", "mist"]}}));
+    let m = &s.doc.manufacture.setup(setup).unwrap().machine;
+    assert!(m.has_mist() && m.model == "Carvera" && m.cooling.len() == 2);
+}
+
+#[test]
 fn machines_are_files_a_design_can_add_to() {
     let mut s = block();
     // The shipped files: every machine with its documentation, Makera's among them.
@@ -1831,6 +1865,91 @@ fn plate() -> (Session, u64) {
 }
 
 #[test]
+fn a_finish_after_roughing_that_left_stock_ramps_in_and_can_be_posted() {
+    // 0.5 mm is left on a flat top, then finished with a 6 mm bull nose that does not cut at its
+    // centre: each pass starts on the part, where it used to plunge.
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 50, "width": 40, "height": 10, "body_name": "Part"}));
+    let mill = add_flat(&mut s, 6.0);
+    let bull = run(
+        &mut s,
+        "cam.tool.add",
+        json!({"name": "bull", "kind": "bull", "diameter": 6, "corner_radius": 1, "flute_length": 20, "overall_length": 50}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let setup =
+        run(&mut s, "cam.setup.create", json!({"machine": TEST_MILL.clone(), "stock": {"mode": "fixed_box", "min": [0, 0, 0], "max": [50, 40, 12]}}))
+            ["id"]
+            .as_u64()
+            .unwrap();
+    run(
+        &mut s,
+        "cam.operation.add",
+        json!({"setup": setup, "type": "pocket3d", "tool": mill, "stepover": 3, "stepdown": 2, "stock_to_leave_axial": 0.5, "heights": {"bottom": 9}}),
+    );
+    let finish = run(
+        &mut s,
+        "cam.operation.add",
+        json!({"setup": setup, "type": "parallel", "tool": bull, "stepover": 3, "heights": {"bottom": 9}, "boundary": {"source": "stock", "containment": "inside"}}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let g = run(&mut s, "cam.generate", json!({}));
+    let notice = &g["setups"][0]["operations"][1]["notice"];
+    assert!(!notice.to_string().contains("plunge_into_solid"), "{notice}");
+    assert!(notice["values"]["entries_ramped"].as_u64().is_some_and(|n| n > 0), "{notice}");
+    // Told to plunge, it is still an error.
+    run(&mut s, "cam.operation.set", json!({"operation": finish, "linking": {"ramp": {"type": "plunge"}}}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    assert!(g["setups"][0]["operations"][1]["notice"].to_string().contains("plunge_into_solid"), "{g}");
+}
+
+#[test]
+fn a_tool_that_cannot_cut_at_its_centre_is_stopped_from_drilling_before_posting() {
+    let (mut s, setup) = plate();
+    let ops = s.doc.manufacture.setup(setup).unwrap().operations.clone();
+    let (pocket, holes, mill, drill) = (ops[0].id, ops[1].id, ops[0].tool, ops[1].tool);
+    let codes = |v: &Value| -> Vec<(String, String)> {
+        let text = |x: &Value| x.as_str().unwrap_or("").to_string();
+        v["issues"].as_array().into_iter().flatten().map(|i| (text(&i["severity"]), text(&i["code"]))).collect()
+    };
+    let of = |v: &Value, k: usize| codes(&v["setups"][0]["operations"][k]["notice"]);
+    // A flat end mill may not until it is said; a drill may. The pocket is entered by a helix.
+    let list = run(&mut s, "cam.tool.list", json!({}));
+    assert_eq!((&list["tools"][0]["center_cutting"], &list["tools"][1]["center_cutting"]), (&json!(false), &json!(true)), "{list}");
+    run(&mut s, "cam.generate", json!({}));
+    assert_eq!(run(&mut s, "cam.post", json!({"setup": setup}))["verified"], "pass");
+    // Told to plunge, it is an error, and nothing is posted.
+    run(&mut s, "cam.operation.set", json!({"operation": pocket, "linking": {"ramp": {"type": "plunge"}}}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    let error = |c: &str| ("error".to_string(), c.to_string());
+    assert!(of(&g, 0).contains(&error("plunge_into_solid")), "{g}");
+    let v = run(&mut s, "cam.verify", json!({}));
+    assert_eq!(v["result"], "fail", "{v}");
+    assert!(codes(&v["notice"]).contains(&error("plunge_into_solid")), "{v}");
+    let e = fails(&mut s, "cam.post", json!({"setup": setup}));
+    assert!(e.contains("does not cut at its centre"), "{e}");
+    // With a tool that can, the same toolpath is what was asked for.
+    run(&mut s, "cam.tool.set", json!({"tool": mill, "center_cutting": true}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    assert!(!of(&g, 0).iter().any(|c| c.1 == "plunge_into_solid"), "{g}");
+    assert_eq!(run(&mut s, "cam.post", json!({"setup": setup}))["verified"], "pass");
+    // The holes drilled with a tool that cannot: no toolpath, and an error that says why.
+    run(&mut s, "cam.tool.set", json!({"tool": drill, "center_cutting": false}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    assert!(of(&g, 1).contains(&error("not_center_cutting")), "{g}");
+    assert!(s.cam.operations[&holes].toolpath.is_empty());
+    assert_eq!(run(&mut s, "cam.verify", json!({}))["result"], "fail");
+    // Another kind of tool starts over, unless it is said again.
+    let t = run(&mut s, "cam.tool.set", json!({"tool": mill, "kind": "bull", "corner_radius": 0.5}));
+    assert_eq!(t["center_cutting"], false, "{t}");
+    let t = run(&mut s, "cam.tool.set", json!({"tool": mill, "kind": "flat", "center_cutting": true}));
+    assert_eq!(t["center_cutting"], true, "{t}");
+    fails(&mut s, "cam.tool.set", json!({"tool": mill, "center_cutting": "yes"}));
+}
+
+#[test]
 fn a_pocket_made_larger_after_its_toolpath_is_caught_before_posting() {
     let (mut s, setup) = plate();
     // Nothing generated yet: not a pass, and nothing to post.
@@ -1897,7 +2016,7 @@ fn a_verified_part_says_what_was_left_on_purpose_and_what_was_not_checked() {
     // A toolpath for the wrong pocket, up to date but wrong: a circle of 32 in a pocket of 44.
     run(&mut s, "parameters.change", json!({"name": "pocket", "expression": "44 mm"}));
     let circle: Vec<[f64; 2]> =
-        (0..128).map(|k| f64::from(k) * std::f64::consts::TAU / 128.0).map(|a| [48.0 + 16.0 * a.cos(), 32.0 + 16.0 * a.sin()]).collect();
+        (0..128).map(|k| f64::from(k) * std::f64::consts::TAU / 128.0).map(|a| [48.0 + 16.0 * a.det_cos(), 32.0 + 16.0 * a.det_sin()]).collect();
     run(
         &mut s,
         "cam.operation.set",

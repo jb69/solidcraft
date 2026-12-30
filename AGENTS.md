@@ -62,3 +62,6 @@ Dev: `.agents/skills/` (`.claude/skills` symlink; Windows: Developer Mode, `git 
 | `skills/solidcraft-reporting/SKILL.md` | a bug report |
 | `skills/solidcraft-checking/SKILL.md` | checking, porting, designs in git |
 | `skills/solidcraft-mechanisms/SKILL.md` | assemblies, joints, motion |
+| `skills/solidcraft-cam/SKILL.md` | machining a part |
+| `skills/solidcraft-cam-planning/SKILL.md` | planning a machining job |
+| `skills/solidcraft-makera-guide/SKILL.md` | a first job on a Makera machine |

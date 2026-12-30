@@ -253,11 +253,11 @@
     "help.cam.operation.adaptive3d": "Roughs a 3D shape layer by layer with a constant tool load. Use it to remove most of the stock quickly before a finishing pass.",
     "help.cam.operation.bore": "Mills a round hole to size by moving the tool in a helix. Use it for holes larger than your drills, or holes that need an exact size.",
     "help.cam.operation.chamfer2d": "Cuts a bevel along the edges of a 2D shape with a chamfer tool. Use it to break sharp edges or make a lead-in for a fastener.",
-    "help.cam.operation.circular": "Finishes a 3D shape with concentric circles around a centre. Use it on round domes, bosses and dished faces.",
+    "help.cam.operation.circular": "Finishes a 3D shape with concentric circles around a center. Use it on round domes, bosses and dished faces.",
     "help.cam.operation.contour2d": "Cuts along the outline of a 2D shape, at the depths you set. Use it to cut a part out of the stock or to finish its walls.",
     "help.cam.operation.contour3d": "Finishes steep walls of a 3D shape at constant heights. Use it on near-vertical faces after roughing.",
     "help.cam.operation.drill": "Drills holes with a plain, peck or chip-breaking cycle. Use it for holes sized to a drill, and before tapping.",
-    "help.cam.operation.engrave": "Cuts text or lines into the surface along their centre, with a V-bit or a small tool. Use it for labels, logos and markings.",
+    "help.cam.operation.engrave": "Cuts text or lines into the surface along their center, with a V-bit or a small tool. Use it for labels, logos and markings.",
     "help.cam.operation.face": "Flattens the top of the stock in wide passes. Use it first, so every later depth starts from a flat, known top.",
     "help.cam.operation.flow": "Finishes a face with passes that follow its own direction across it. Use it on smooth, flowing surfaces where straight passes leave marks.",
     "help.cam.operation.geodesic": "Finishes a curved surface with passes spaced evenly along the surface itself. Use it for an even finish on strongly curved parts.",
@@ -274,7 +274,7 @@
     "help.cam.operation.pocket2d": "Clears the material inside a 2D outline down to its floor. Use it for flat-bottomed pockets and recesses.",
     "help.cam.operation.pocket3d": "Roughs a 3D shape by clearing the material layer by layer. Use it to remove the bulk of the stock before finishing.",
     "help.cam.operation.project": "Projects a pattern or text onto a curved surface and cuts it there. Use it to engrave on a surface that isn't flat.",
-    "help.cam.operation.radial": "Finishes a 3D shape with passes that spread out from a centre, like spokes. Use it on round shapes where circles would leave a mark at the centre.",
+    "help.cam.operation.radial": "Finishes a 3D shape with passes that spread out from a center, like spokes. Use it on round shapes where circles would leave a mark at the center.",
     "help.cam.operation.ramp": "Finishes steep walls by moving down in a continuous ramp instead of steps. Use it on steep faces for a finish without step marks.",
     "help.cam.operation.rotary": "Cuts around a part held on the rotary axis, turning it as the tool moves. Use it on a 4-axis machine for shafts, cylinders and wraps.",
     "help.cam.operation.scallop": "Finishes a 3D shape with passes kept at the same distance apart along the surface. Use it for an even finish over steep and flat areas together.",
@@ -873,5 +873,10 @@
     "manufacture.turn_over_x": "绕 X 轴翻转",
     "manufacture.turn_over_y": "绕 Y 轴翻转",
     "manufacture.use_point": "使用该点"
+  },
+  "en-GB": {
+    "help.cam.operation.circular": "Finishes a 3D shape with concentric circles around a centre. Use it on round domes, bosses and dished faces.",
+    "help.cam.operation.engrave": "Cuts text or lines into the surface along their centre, with a V-bit or a small tool. Use it for labels, logos and markings.",
+    "help.cam.operation.radial": "Finishes a 3D shape with passes that spread out from a centre, like spokes. Use it on round shapes where circles would leave a mark at the centre."
   }
 }

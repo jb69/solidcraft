@@ -53,6 +53,408 @@ pub const REGISTRATIONS: &[solidcraft_ui_intent::form::registration::Definition]
     },
     || {
         Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.analyze",
+            reason: "reads the part and suggests how to machine it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.generate",
+            reason: "computes the toolpaths of the operations already set up",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.inspect",
+            reason: "reads the manufacturing job and changes nothing",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.job.set",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.machine.define",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive { command: "cam.machine.list", reason: "lists records" }),
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.machine.set",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.notices",
+            reason: "reads the manufacturing job and changes nothing",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.adaptive2d",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.adaptive3d",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.add",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.bore",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.chamfer2d",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.circular",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.contour2d",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.contour3d",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.drill",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.duplicate",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.engrave",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.face",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.flow",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.geodesic",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.horizontal",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive { command: "cam.operation.kinds", reason: "lists records" }),
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.laser_cut",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.laser_engrave",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive { command: "cam.operation.list", reason: "lists records" }),
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.morph",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.morphed_spiral",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.move",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.multi_axis_blend",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.multi_axis_contour",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.parallel",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.pencil",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.pocket2d",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.pocket3d",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.project",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.radial",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.ramp",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.remove",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.rotary",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.scallop",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.set",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.slot",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.spiral",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.steep_shallow",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.swarf",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.tap",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.thread",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.trace",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.turn_face",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.turn_groove",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.turn_profile",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.operation.turn_thread",
+            reason: "adds an operation with its defaults, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.post",
+            reason: "writes the program of a setup that is already generated",
+        })
+    },
+    || Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive { command: "cam.post.list", reason: "lists records" }),
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.setup.create",
+            reason: "adds a setup, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive { command: "cam.setup.list", reason: "lists records" }),
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.setup.remove",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.setup.set",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.simulate",
+            reason: "cuts the stock with the toolpaths already generated",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.simulate.hide",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.simulate.show",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.tool.add",
+            reason: "adds a cutting tool, then the Manufacture workspace's own form edits it",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.tool.kit",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive { command: "cam.tool.list", reason: "lists records" }),
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.tool.remove",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.tool.set",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.toolpath",
+            reason: "reads the manufacturing job and changes nothing",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.toolpath.visibility",
+            reason: "takes the change as parameters from the Manufacture workspace",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.verify",
+            reason: "compares the finished part with the model and reports",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
+            command: "cam.workholding",
+            reason: "works out holding for a setup from its parameters",
+        })
+    },
+    || {
+        Ok(solidcraft_ui_intent::form::registration::Registration::NonInteractive {
             command: "canvas.check_dimensions",
             reason: "adds up the lengths a program gives it and changes nothing",
         })

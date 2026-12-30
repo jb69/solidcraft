@@ -11,6 +11,7 @@
 //! same command an assistant runs, as one undo step. When the operation or tool changes
 //! elsewhere (an assistant, undo) an untouched draft follows it; an edited one offers to reload.
 
+use cad_geom::det::DetMath;
 use std::collections::{BTreeSet, HashMap};
 
 use egui::RichText;
@@ -891,6 +892,8 @@ fn tool_fields(ui: &mut egui::Ui, draft: &mut Value, inputs: &mut Inputs, uses: 
     if let Some(new) = kinds.get(k).filter(|c| **c != current) {
         let diameter = tl.get("diameter").and_then(Value::as_f64).unwrap_or(3.0);
         tl.retain(|key, _| !TOOL_KIND_KEYS.contains(&key.as_str()));
+        // What the old kind was said to do is not known of the new one.
+        tl.remove("center_cutting");
         tl.insert("kind".into(), json!(new));
         if let Value::Object(d) = tool_kind_default(new, diameter) {
             tl.extend(d);
@@ -912,8 +915,19 @@ fn tool_fields(ui: &mut egui::Ui, draft: &mut Value, inputs: &mut Inputs, uses: 
             value(ui, inputs, key, label, v, None);
         }
     }
+    // Not said, it shows what the kind can be counted on for; only a click says it.
+    if current != "laser" {
+        let by_kind = || serde_json::from_value::<cam::tool::ToolKind>(Value::Object(tl.clone())).is_ok_and(|k| k.cuts_at_centre());
+        let was = tl.get("center_cutting").and_then(Value::as_bool).unwrap_or_else(by_kind);
+        let mut may = was;
+        crate::ui_kit::checkbox(ui, tr("cam.tool.center_cutting"), &mut may).on_hover_text(tr("cam.tool.center_cutting_hint"));
+        if may != was {
+            tl.insert("center_cutting".into(), json!(may));
+        }
+    }
     // The fields this form knows; anything newer goes under More.
     let known = [
+        "center_cutting",
         "name",
         "number",
         "length_offset",
@@ -1060,6 +1074,21 @@ fn setup_fields(
                 let Some(v) = mo.get_mut(&key) else { continue };
                 match key.as_str() {
                     "tool_changer" => group(ui, "Tool changer", |ui| tagged(ui, inputs, &path, v, "kind", &changers)),
+                    // What is fitted, one tick each (none: not known).
+                    "cooling" => {
+                        let Value::Array(fitted) = v else { continue };
+                        for (kind, label) in
+                            [("air", "Air blast"), ("mist", "Oil mist (MQL)"), ("flood", "Flood coolant"), ("through_tool", "Through-tool coolant")]
+                        {
+                            let mut on = fitted.iter().any(|x| x == kind);
+                            if crate::ui_kit::checkbox(ui, label, &mut on).on_hover_text(path.as_str()).changed() {
+                                fitted.retain(|x| x != kind);
+                                if on {
+                                    fitted.push(json!(kind));
+                                }
+                            }
+                        }
+                    }
                     "laser" => {
                         let mut on = !v.is_null();
                         crate::ui_kit::checkbox(ui, "Laser module", &mut on).on_hover_text(path.as_str());
@@ -1541,7 +1570,7 @@ fn draw_stock(painter: &egui::Painter, proj: &crate::viewport::Proj, shape: &cam
                 cam::setup::Axis::Y => (Vec3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0)),
                 cam::setup::Axis::Z => (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)),
             };
-            let at = |along: f64, a: f64| d * along + (u * a.cos() + v * a.sin()) * radius;
+            let at = |along: f64, a: f64| d * along + (u * a.det_cos() + v * a.det_sin()) * radius;
             let n = 48;
             for k in 0..n {
                 let (a, b) = (k as f64 / n as f64 * std::f64::consts::TAU, (k + 1) as f64 / n as f64 * std::f64::consts::TAU);

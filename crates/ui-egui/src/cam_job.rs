@@ -4,6 +4,7 @@
 //! session while the browser animates the operation being computed. On the web, which has no
 //! threads, the job runs at once.
 
+use cad_geom::det::DetMath;
 use serde_json::Value;
 use solidcraft_engine::cmd::cam::{GenerateEvent, accept_generated, prepare_generate};
 
@@ -136,7 +137,7 @@ pub fn paint_spinner(painter: &egui::Painter, center: egui::Pos2, radius: f32, t
     let points: Vec<egui::Pos2> = (0..=n)
         .map(|i| {
             let a = start + i as f32 / n as f32 * std::f32::consts::PI * 1.4;
-            center + egui::vec2(a.cos(), a.sin()) * radius
+            center + egui::vec2(a.det_cos(), a.det_sin()) * radius
         })
         .collect();
     painter.add(egui::Shape::line(points, egui::Stroke::new(1.8, color)));

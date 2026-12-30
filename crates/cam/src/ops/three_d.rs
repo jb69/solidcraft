@@ -8,7 +8,7 @@ use solidcraft_geom::prelude::*;
 
 use super::scallop_rings::Rule as ScallopRule;
 use super::two_d::{adaptive_level, pocket_level, raster_passes, round_corners};
-use super::{Context, Direction, OpKind, default_stepover, levels, sample_segment, simplify3};
+use super::{Context, Direction, OpKind, RingOrder, default_stepover, levels, sample_segment, simplify3};
 use crate::heightmap::HeightMap;
 use crate::linking::{Linker, Pass};
 use crate::notice::{Issue, Notice, r3};
@@ -23,9 +23,15 @@ pub fn generate(op: &Operation, ctx: &Context) -> Result<(Toolpath, Notice)> {
         return Err(CamError::Geometry("3D operations need the model's bodies in the setup".into()));
     }
     match &op.kind {
-        OpKind::Pocket3d { stepover, stepdown, direction, flat_area_detection, order_by_depth } => {
-            pocket3d(op, ctx, LevelMotion::Rings { stepover: *stepover }, *stepdown, *direction, *flat_area_detection, *order_by_depth)
-        }
+        OpKind::Pocket3d { stepover, stepdown, direction, flat_area_detection, order_by_depth, ring_order } => pocket3d(
+            op,
+            ctx,
+            LevelMotion::Rings { stepover: *stepover, order: *ring_order },
+            *stepdown,
+            *direction,
+            *flat_area_detection,
+            *order_by_depth,
+        ),
         OpKind::Adaptive3d { optimal_load, stepdown, minimum_radius, direction, flat_area_detection } => pocket3d(
             op,
             ctx,
@@ -402,6 +408,33 @@ impl Surface {
     }
 }
 
+/// A point of the contour of `flat` (blocked cells: `NEG_INFINITY`) moved to where the tool is
+/// clear of the part, when it is not. Beside a blocked cell the contour runs halfway between the
+/// cells, wherever the wall is: round a wall's corner that is up to half a cell into it. The
+/// point lies between two cells of the grid, so it moves towards the open one of them, by
+/// bisection, and the contour cannot cross itself.
+fn pulled_clear(flat: &HeightMap, p: Vec2, clear: &dyn Fn(Vec2) -> bool) -> Vec2 {
+    if clear(p) {
+        return p;
+    }
+    let (fx, fy) = ((p.x - flat.origin.x) / flat.cell, (p.y - flat.origin.y) / flat.cell);
+    let open = [(fx.floor(), fy.floor()), (fx.ceil(), fy.ceil()), (fx.floor(), fy.ceil()), (fx.ceil(), fy.floor())]
+        .into_iter()
+        .filter(|(i, j)| *i >= 0.0 && *j >= 0.0)
+        .map(|(i, j)| (i as usize, j as usize))
+        .filter(|(i, j)| flat.get(*i, *j).is_some_and(f64::is_finite))
+        .map(|(i, j)| flat.point(i, j))
+        .filter(|q| clear(*q))
+        .min_by(|a, b| a.dist(p).total_cmp(&b.dist(p)));
+    let Some(mut ok) = open else { return p };
+    let mut bad = p;
+    for _ in 0..12 {
+        let mid = (ok + bad) * 0.5;
+        if clear(mid) { ok = mid } else { bad = mid }
+    }
+    ok
+}
+
 /// The cells of `band` that lie in a part of it at least five cells wide: an opening of the
 /// mask by a disc two cells in radius.
 fn wide_cells(band: &[bool], nx: usize, ny: usize) -> Vec<bool> {
@@ -490,7 +523,7 @@ fn slope_margin(surf: &Surface, slope: Option<(f64, f64)>, p: Vec2) -> f64 {
 /// optimal load with corners rounded to the minimum radius.
 #[derive(Clone, Copy)]
 enum LevelMotion {
-    Rings { stepover: f64 },
+    Rings { stepover: f64, order: RingOrder },
     Adaptive { load: f64, min_r: f64 },
 }
 
@@ -507,7 +540,7 @@ fn pocket3d(
     let tool = ctx.tool;
     let vtool = ctx.virtual_tool();
     let stepover = match motion {
-        LevelMotion::Rings { stepover } if stepover > 0.0 => stepover,
+        LevelMotion::Rings { stepover, .. } if stepover > 0.0 => stepover,
         LevelMotion::Adaptive { load, .. } if load > 0.0 => load,
         LevelMotion::Rings { .. } => default_stepover(tool, false),
         LevelMotion::Adaptive { .. } => tool.diameter * 0.2,
@@ -518,6 +551,10 @@ fn pocket3d(
         _ => tool.radius() * 0.5,
     };
     let adaptive = matches!(motion, LevelMotion::Adaptive { .. });
+    let ring_order = match motion {
+        LevelMotion::Rings { order, .. } => order,
+        LevelMotion::Adaptive { .. } => RingOrder::ByDepth,
+    };
     let mut trochoids = 0usize;
     let mut rounded_smaller = 0usize;
     let mut level = |tp: &mut Toolpath, lk: &Linker, region: &[Poly], z: f64, from_z: f64| -> Result<usize> {
@@ -528,7 +565,7 @@ fn pocket3d(
             trochoids += t;
             Ok(r)
         } else {
-            pocket_level(tp, lk, region, z, stepover, direction, true, from_z, ctx.tolerance)
+            pocket_level(tp, lk, region, z, stepover, direction, true, ring_order, from_z, ctx.tolerance)
         }
     };
     let surf = Surface::build(ctx, &vtool)?;
@@ -618,7 +655,7 @@ fn pocket3d(
         // that an earlier level or area left standing: check them against the stock as the
         // moves before them leave it.
         let mut stock = match ctx.rest {
-            Some(rest) => crate::simulate::StockMap { map: rest.clone(), bottom: ctx.stock_z().0, floor: ctx.rest_floor.cloned() },
+            Some(rest) => crate::simulate::StockMap { map: rest.clone(), bottom: ctx.stock_z().0, floor: ctx.rest_floor.cloned(), allowed: None },
             // A quarter of the radius: the check sees material 1.5 cells or more inside the
             // tool's edge, and a bite narrower than that is no deeper cut worth a detour.
             None => stock_in_frame(ctx, (tool.radius() / 4.0).max(ctx.tolerance))?,
@@ -1940,12 +1977,13 @@ fn horizontal(op: &Operation, ctx: &Context, stepover: f64, direction: Direction
                 })
                 .collect(),
         };
-        let region = flat.contours(-tol);
+        let clear = |p: Vec2| ctx.drop(&vtool, p, surf.floor).is_none_or(|c| c.z <= *z + above);
+        let region: Vec<Poly> = flat.contours(-tol).iter().map(|l| l.iter().map(|p| pulled_clear(&flat, *p, &clear)).collect()).collect();
         if region.is_empty() {
             continue;
         }
         areas += region.iter().filter(|p| polyline::is_ccw(p)).count();
-        pocket_level(&mut tp, &lk, &region, *z, stepover, direction, true, ctx.heights.feed, ctx.tolerance)?;
+        pocket_level(&mut tp, &lk, &region, *z, stepover, direction, true, RingOrder::ByDepth, ctx.heights.feed, ctx.tolerance)?;
         lk.retract(&mut tp)?;
     }
     lk.retract_clearance(&mut tp)?;

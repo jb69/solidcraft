@@ -121,8 +121,6 @@ pub struct SimulatorState {
     /// Operation ids and their toolpath pointers, to notice regenerated toolpaths.
     pub stamp: Vec<(u64, usize)>,
     pub sim: Box<cam::simulate::Simulator>,
-    /// The model's Z-map on the simulator's grid, for showing gouges (`None`: no bodies).
-    pub model_map: Option<cam::heightmap::HeightMap>,
     /// The depth check, as `cam.simulate` reports it ([`program_over_depth`]): the over-deep
     /// moves and the deepest of them.
     pub over_depth: Vec<cam::simulate::OverDepth>,
@@ -273,7 +271,7 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("cam.operation.laser_engrave", "Laser Engrave", op_laser_engrave).at("MANUFACTURE", "LASER").icon("cam").params(OP_PARAMS),
     CommandSpec::new("cam.tool.add", "Add Tool", tool_add).at("MANUFACTURE", "SETUP")
         .icon("cam")
-        .params("name; kind: flat | ball | bull | chamfer | drill | spot | tapered_ball; diameter (mm); corner_radius? (bull); tip_angle_deg? (chamfer, drill, spot; default 90 / 118); tip_radius? and taper_angle_deg? (tapered_ball); number? (T word); flute_length?, overall_length?, shank_diameter?, holder_diameter?, flutes?; feeds?: {spindle_rpm, cutting, plunge, ramp, lead_in, lead_out, retract, clockwise, coolant: flood | mist | air | through_tool | off}: adds a tool to the design's library. Returns the tool with its id"),
+        .params("name; kind: flat | ball | bull | chamfer | drill | spot | tapered_ball; diameter (mm); corner_radius? (bull); tip_angle_deg? (chamfer, drill, spot; default 90 / 118); tip_radius? and taper_angle_deg? (tapered_ball); number? (T word); flute_length?, overall_length?, shank_diameter?, holder_diameter?, flutes?; center_cutting?: bool (whether the tool may go straight down into solid material; default true for drills, pointed tools and ball ends, false for flat and bull); feeds?: {spindle_rpm, cutting, plunge, ramp, lead_in, lead_out, retract, clockwise, coolant: flood | mist | air | through_tool | off}: adds a tool to the design's library. Returns the tool with its id"),
     CommandSpec::new("cam.tool.kit", "Tool Kit", tool_kit)
         .at("MANUFACTURE", "SETUP")
         .icon("cam")
@@ -385,6 +383,8 @@ fn merge_json(base: &mut Value, over: &Value, skip: &[&str]) {
 fn tool_json(t: &Tool, uses: usize) -> Value {
     let mut v = serde_json::to_value(t).unwrap_or(Value::Null);
     v["uses"] = json!(uses);
+    // Said or not, what the checks go by.
+    v["center_cutting"] = json!(t.cuts_at_centre());
     v
 }
 
@@ -485,7 +485,10 @@ fn tool_set(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         current.kind
     };
-    let mut v = serde_json::to_value(&Tool { kind, ..current.clone() }).map_err(|e| EngineError::Other(e.to_string()))?;
+    // Whether the old kind cut at its centre says nothing of the new one.
+    let same = std::mem::discriminant(&kind) == std::mem::discriminant(&current.kind);
+    let center_cutting = current.center_cutting.filter(|_| same);
+    let mut v = serde_json::to_value(&Tool { kind, center_cutting, ..current.clone() }).map_err(|e| EngineError::Other(e.to_string()))?;
     merge_json(&mut v, p, &["id", "tool", "kind", "corner_radius", "tip_angle_deg", "tip_radius", "taper_angle_deg"]);
     let tool: Tool = serde_json::from_value(v).map_err(|e| bad(cmd, format!("tool fields: {e}")))?;
     tool.validate().map_err(|e| engine_err(cmd, e))?;
@@ -1712,7 +1715,7 @@ fn operation_kinds(_s: &mut Session, p: &Value) -> Result<Value> {
             "tolerance": 0.01, "stock_to_leave_radial": 0.0, "stock_to_leave_axial": 0.0, "rest_machining": false,
             "orientation": "{origin, z, x} relative to the WCS (3+2 work)",
         },
-        "notes": ["a parameter at 0 means its default (40 % of the diameter for a roughing stepover, 10 % for finishing, half the diameter for a stepdown)", "direction: climb | conventional | both (both = zigzag, no retract between passes)"],
+        "notes": ["a parameter at 0 means its default (40 % of the diameter for a roughing stepover, 10 % for finishing, half the diameter for a stepdown)", "direction: climb | conventional | both (both = zigzag, no retract between passes)", "ring_order (pocket2d, pocket3d): by_depth (every part of a level cleared evenly, ring depth by ring depth) | by_area (one part of it finished before the next: fewer retracts and entries, but one side is cleared while the other still stands)"],
     }))
 }
 
@@ -2237,7 +2240,13 @@ fn compute(pr: Prepared, rest: Option<&cam::simulate::StockMap>) -> Generated {
         rep.add_to(&mut notice);
     }
     // To the WCS.
-    let tp_wcs = tp.transformed(|p| orient.to_world(p), |a| orient.dir_to_world(a));
+    let mut tp_wcs = tp.transformed(|p| orient.to_world(p), |a| orient.dir_to_world(a));
+    // (The stock is in the setup's frame: a tilted operation's entries are not.)
+    if let Some(stock) = rest.filter(|_| op.orientation.is_none())
+        && let Err(e) = cam::ops::ramp_finishing_entries(&op, &tool, &mut tp_wcs, stock, &mut notice)
+    {
+        notice.issue(Issue::error("generation_failed", e.to_string()));
+    }
     let stats = tp_wcs.stats(machine.rapid_feed, None);
     if op.kind.axes() > machine.axis_count() {
         notice.issue(
@@ -2528,7 +2537,13 @@ impl GenerateJob {
                     Step::Generate { id, name, kind, tool_id, oriented, prepared } => {
                         report(GenerateEvent::Started(id));
                         let tool = prepared.tool.clone();
-                        let g = Arc::new(compute(*prepared, job.stock_map.as_ref()));
+                        let op = prepared.op.clone();
+                        let mut g = compute(*prepared, job.stock_map.as_ref());
+                        // The stock is in the setup's frame: a tilted operation's entries are not.
+                        if let Some(issue) = cam::ops::check_entries(&op, &tool, &g.toolpath, job.stock_map.as_ref().filter(|_| !oriented)) {
+                            g.notice.issue(issue);
+                        }
+                        let g = Arc::new(g);
                         if !oriented && needed {
                             sweep(&mut job.stock_map, &tool, &g.toolpath);
                         }
@@ -2959,8 +2974,14 @@ fn simulate_show(s: &mut Session, p: &Value) -> Result<Value> {
         let (_, report_stock, _) = start_stock(s, &st, None, 0.05).map_err(|e| bad(cmd, e.to_string()))?;
         let (over_depth, steps) = program_over_depth(&st, &ops, &report_stock);
         let over_depth_worst = cam::simulate::OverDepthWorst::of(&over_depth, &ops, &steps);
-        let sim = cam::simulate::Simulator::with_stock(shape, stock, ops, st.machine.rapid_feed).map_err(|e| engine_err(cmd, e))?;
-        s.cam.simulator = Some(SimulatorState { setup: id, stamp, sim: Box::new(sim), model_map, over_depth, over_depth_worst });
+        // What each operation was asked to take from the model is no gouge, as in `cam.simulate`.
+        let allow = |id: u64| st.operations.iter().find(|o| o.id == id).map(cam::simulate::CutAllowance::of).unwrap_or_default();
+        let allowed = ops.iter().map(|o| allow(o.id)).collect();
+        let mut sim = cam::simulate::Simulator::with_stock(shape, stock, ops, st.machine.rapid_feed).map_err(|e| engine_err(cmd, e))?;
+        if let Some(m) = model_map {
+            sim.check_against(m, allowed);
+        }
+        s.cam.simulator = Some(SimulatorState { setup: id, stamp, sim: Box::new(sim), over_depth, over_depth_worst });
     }
     let Some(state) = s.cam.simulator.as_mut() else { return Err(EngineError::Other("simulator missing".into())) };
     let sim = &mut state.sim;
@@ -3019,10 +3040,7 @@ fn simulate_show(s: &mut Session, p: &Value) -> Result<Value> {
     let to_design = |p: Vec3| wcs.to_world(p);
     let stock_mesh = transform_mesh_full(&sim.stock_mesh(1), &to_design, &|d| wcs.dir_to_world(d));
     // Gouges so far: the stock against the model's own Z-map on the same grid.
-    let gouge_map = match &state.model_map {
-        Some(mm) => cam::simulate::gouge_mesh(&sim.stock, mm, 0.05),
-        None => Mesh::default(),
-    };
+    let gouge_map = sim.gouge_mesh();
     let gouge_cells = gouge_map.triangles.iter().zip(&gouge_map.tri_face).filter(|(_, f)| **f == 0).count() / 2;
     let gouge_mesh = transform_mesh_full(&gouge_map, &to_design, &|d| wcs.dir_to_world(d));
     let tool_mesh = transform_mesh_full(&sim.tool_mesh(), &to_design, &|d| wcs.dir_to_world(d));

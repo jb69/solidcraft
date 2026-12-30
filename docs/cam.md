@@ -38,6 +38,8 @@ in, the computed numbers out, and a **notice** on every result (`status`, `info`
   (absolute). A 2D pocket on picked faces ends at the face. Face ends at `model_top` unless the
   call gives a bottom; a Face that ends lower is warned about (`face_below_model_top`), since it
   cuts into the part across the whole stock.
+- **Tool**: `center_cutting` says whether the tool may go straight down into solid material
+  (see [How the tool goes in](#how-the-tool-goes-in)).
 - **Linking**: ramp (`plunge`, `helix`, `zigzag`, `profile` with angle and helix diameter),
   lead-in and lead-out arcs, stay-down distance, minimum retract.
 
@@ -140,11 +142,11 @@ feeds, tool changer, collets, rotary capacity, laser module) and the bodies and 
 (3-axis moves cut; tilted moves are only checked for collisions) and reports removed volume,
 material left above the model, gouges, and rapids through stock.
 
-**Gouges** are checked in two ways. `gouge_cells` counts the stock's columns cut below the model;
-a column beside a steep wall is left out, as its height is ambiguous. So the feed moves of an end
-mill are also checked exactly: the tool is dropped on the model along each 3-axis move, and
-`gouge_moves` counts those that take it into the model, from above or into a wall from the side,
-by more than the operation was asked for:
+**Gouges** are checked in two ways, both by what each operation was asked for. `gouge_cells`
+counts the stock's columns cut below the model; a column beside a steep wall is left out, as its
+height is ambiguous. So the feed moves of an end mill are also checked exactly: the tool is
+dropped on the model along each 3-axis move, and `gouge_moves` counts those that take it into the
+model, from above or into a wall from the side. What an operation may cut into the model:
 
 - The simulation's `tolerance` (0.05 mm by default) is allowed for the model's facets, and for the
   toolpath the larger of that and twice the operation's own `tolerance` (it is spent once in
@@ -152,6 +154,12 @@ by more than the operation was asked for:
   default 0.01 mm, and 0.45 mm for one at 0.2 mm.
 - A negative `stock_to_leave_radial` or `stock_to_leave_axial` is an over-cut asked for, and is
   allowed on top, each in its own direction.
+
+A column of the stock is judged by the operation that cut it, so a coarse finish does not excuse
+what a finer operation cut too deep before or after it. Where an operation asked for no more than
+the simulation's `tolerance`, a column deeper than that `tolerance` is a gouge. `gouge_max_mm` is
+measured straight down, so on a slope it is more than the cut's thickness. Stock carried over from
+an earlier setup is judged by the simulation's `tolerance`.
 
 `gouge_move` names the deepest such move, and `gouge_move_max_mm` how far it cuts into the model:
 the depth below a floor, or the depth into a wall from the side however tall the wall is. (Where
@@ -238,6 +246,37 @@ are not taken for the same workpiece (`setups_left_out`).
 `cam.post` makes the same check, to 0.1 mm, before it writes anything. It refuses a part that
 fails or is out of date, saying why, unless it is given `allow_unverified: true` (in the app, the
 box **Post even if the check fails** in the Post form); the result is in its `verified`.
+
+## How the tool goes in
+
+An end mill without teeth at its centre cannot go straight down into solid material: its middle
+would stand on it. A tool's `center_cutting` says whether it can (the box **Cuts at its centre** in
+the tool form). Not said, drills, pointed tools and ball ends can and flat and bull-nose end mills
+cannot.
+
+With a `helix` ramp the tool turns down beside the point where the pass starts, on whichever side
+there is room, smaller if need be; where no helix fits it ramps down along the pass at the same
+angle. Only where there is no room for that either does it go straight down.
+
+Finishing that follows the surface (parallel, scallop, waterlines and the like) goes straight down
+onto the start of each pass. With a tool that does not cut at its centre, and a ramp angle set, it
+ramps in along the pass and back where the roughing left solid material there, never below the pass.
+A pass shorter than half the tool's diameter has no room for that: leave less stock for the finish.
+
+`cam.generate` then checks every operation's way in against the stock as the operations before it
+leave it. Going straight down through air or into a slot already cut is fine. With solid material
+under the middle half of the tool's diameter, deeper than 5 % of the diameter, it reports:
+
+| | a ramp angle is set | ramp `plunge` |
+|---|---|---|
+| the tool cuts at its centre | warning `plunge_into_solid` | nothing |
+| it does not | error `plunge_into_solid` | error `plunge_into_solid` |
+
+A helix too narrow to clear what is under the tool's middle (a bore little wider than the tool)
+counts as going straight down. A `drill` operation, other than tapping, with a tool that does not cut at its
+centre makes no toolpath and gives the error `not_center_cutting`. `cam.verify` fails a part with
+either error, so `cam.post` refuses it. The entries of an operation tilted away from the setup's axis
+are not checked (`entries_unchecked`).
 
 ## The Manufacture workspace
 
@@ -480,6 +519,7 @@ lists them.
 
 `outline_grid` (warning: an outline could not be followed along its own edges and was read on a
 grid, whose cells the message gives; see [cam-boundaries.md](cam-boundaries.md)),
+`plunge_into_solid`, `not_center_cutting`, `entries_unchecked` (see [How the tool goes in](#how-the-tool-goes-in)),
 `no_toolpath`, `tool_too_large`, `tool_too_short`, `below_bottom`, `tilt_limit`,
 `shank_collision`, `holder_collision`, `fixture_collision`, `rapid_collision`, `gouge`, `gouge_move`,
 `untouched`, `cut_short`, `corner`, `overcut`, `outside_stock`, `not_followed`, `setups_left_out`,

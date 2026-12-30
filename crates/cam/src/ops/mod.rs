@@ -42,6 +42,19 @@ pub enum Direction {
     Both,
 }
 
+/// The order in which the rings of one level are cut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RingOrder {
+    /// All rings of one depth (as far in from the edge) before the next depth, over every part
+    /// of the area: the stock gets thinner evenly, with a trip between its parts at each depth.
+    #[default]
+    ByDepth,
+    /// One part of the area from its middle outward (or inward) before the next: the fewest
+    /// retracts and entries, but one side is cleared while the other still stands.
+    ByArea,
+}
+
 /// Which side of a contour the tool runs on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -84,6 +97,9 @@ pub enum OpKind {
         /// Cut the innermost ring first and work out (true) or the wall first (false).
         #[serde(default = "yes")]
         inside_out: bool,
+        /// Which ring comes next: depth by depth over the whole area, or one part of it at a time.
+        #[serde(default)]
+        ring_order: RingOrder,
         /// A final pass along the wall at the finish feed with this radial stock removed.
         #[serde(default)]
         finishing_stepover: f64,
@@ -214,6 +230,10 @@ pub enum OpKind {
         /// part (false).
         #[serde(default)]
         order_by_depth: bool,
+        /// Which ring of a level comes next: depth by depth over the whole level, or one part of
+        /// it at a time. Either way a level is finished before the one below it.
+        #[serde(default)]
+        ring_order: RingOrder,
     },
     /// Parallel finishing: straight passes at an angle, following the surface.
     Parallel {
@@ -690,6 +710,44 @@ impl OpKind {
         matches!(self, OpKind::Thread { .. } | OpKind::Trace { .. } | OpKind::Engrave { .. })
     }
 
+    /// Whether the operation enters by the ramp its linking sets (finishing passes and holes go
+    /// their own way down).
+    pub fn ramps_in(&self) -> bool {
+        matches!(
+            self,
+            OpKind::Face { .. }
+                | OpKind::Pocket2d { .. }
+                | OpKind::Adaptive2d { .. }
+                | OpKind::Contour2d { .. }
+                | OpKind::Chamfer2d { .. }
+                | OpKind::Slot { .. }
+                | OpKind::Trace { .. }
+                | OpKind::Engrave { .. }
+                | OpKind::Circular { .. }
+                | OpKind::Pocket3d { .. }
+                | OpKind::Adaptive3d { .. }
+                | OpKind::Horizontal { .. }
+        )
+    }
+
+    /// Whether the operation is a finish whose passes follow the model's surface, each entered
+    /// straight down onto its start ([`ramp_finishing_entries`]).
+    pub fn follows_surface(&self) -> bool {
+        matches!(
+            self,
+            OpKind::Morph { .. }
+                | OpKind::Parallel { .. }
+                | OpKind::Contour3d { .. }
+                | OpKind::Scallop { .. }
+                | OpKind::Pencil { .. }
+                | OpKind::Spiral { .. }
+                | OpKind::Radial { .. }
+                | OpKind::MorphedSpiral { .. }
+                | OpKind::Project {}
+                | OpKind::SteepShallow { .. }
+        )
+    }
+
     /// Whether the operation reads the model's surface (needs meshes).
     pub fn needs_model(&self) -> bool {
         !matches!(
@@ -975,16 +1033,39 @@ pub fn sample_segment(a: Vec2, b: Vec2, step: f64) -> Vec<Vec2> {
     (0..=n).map(|k| a.lerp(b, k as f64 / n as f64)).collect()
 }
 
-/// Orders loops for machining: by nesting depth descending (innermost first) when `inside_out`,
-/// then nearest-neighbour from the previous end.
-pub fn order_rings(rings: Vec<(usize, Poly)>, inside_out: bool) -> Vec<Poly> {
-    let mut rings = rings;
-    if inside_out {
-        rings.sort_by_key(|r| std::cmp::Reverse(r.0));
-    } else {
-        rings.sort_by_key(|r| r.0);
+/// The point of a closed loop nearest `from`, and how far it is.
+pub fn nearest_on(p: &[Vec2], from: Vec2) -> (f64, Vec2) {
+    let n = p.len();
+    polyline::count_looks(n);
+    let mut best = (f64::INFINITY, p.first().copied().unwrap_or(from));
+    for i in 0..n {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        let ab = b - a;
+        let len2 = ab.x * ab.x + ab.y * ab.y;
+        let t = if len2 > 0.0 { (((from.x - a.x) * ab.x + (from.y - a.y) * ab.y) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        let q = a.lerp(b, t);
+        let d = q.dist(from);
+        if d < best.0 {
+            best = (d, q);
+        }
     }
-    rings.into_iter().map(|(_, p)| p).collect()
+    best
+}
+
+/// A closed loop started at `at`, a point on it (added where it falls between two points).
+pub fn start_at(p: &[Vec2], at: Vec2) -> Poly {
+    let n = p.len();
+    if p.iter().any(|q| q.dist(at) < 1e-6) {
+        return start_near(p, at);
+    }
+    let gap = |i: usize| {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        a.dist(at) + at.dist(b) - a.dist(b)
+    };
+    let Some(i) = (0..n).min_by(|a, b| gap(*a).total_cmp(&gap(*b))) else { return Vec::new() };
+    let mut out = vec![at];
+    out.extend((1..=n).map(|k| p[(i + k) % n]));
+    out
 }
 
 /// Rotates a closed loop so it starts at the point nearest `from`.
@@ -1009,6 +1090,92 @@ pub fn orient_for(p: &[Vec2], direction: Direction, pocket: bool) -> Poly {
         Direction::Conventional => !pocket,
     };
     if polyline::is_ccw(p) == want_ccw { p.to_vec() } else { p.iter().rev().copied().collect() }
+}
+
+/// Notice code: the operation drills with a tool that does not cut at its centre.
+pub const NOT_CENTER_CUTTING: &str = "not_center_cutting";
+/// Notice code: an entry goes straight down into solid material. An error for a tool that does not
+/// cut at its centre, else a warning that the ramp asked for was not used.
+pub const PLUNGE_INTO_SOLID: &str = "plunge_into_solid";
+
+/// Lets the passes of a surface finish ramp in, at the angle its linking sets, where a tool that
+/// does not cut at its centre would go straight down into what the roughing left. The stock is as
+/// for [`check_entries`]. The notice gets the number of entries changed and the new totals.
+pub fn ramp_finishing_entries(op: &Operation, tool: &Tool, tp: &mut Toolpath, stock: &crate::simulate::StockMap, notice: &mut Notice) -> Result<()> {
+    use crate::linking::Ramp;
+    let (Ramp::Helix { angle_deg, .. } | Ramp::Zigzag { angle_deg } | Ramp::Profile { angle_deg }) = op.linking.ramp else { return Ok(()) };
+    if tool.cuts_at_centre() || !op.kind.follows_surface() {
+        return Ok(());
+    }
+    let changed = crate::linking::ramp_into_passes(tp, tool, stock, angle_deg)?;
+    if changed > 0 {
+        notice.value("entries_ramped", changed);
+        add_totals(tp, notice);
+    }
+    Ok(())
+}
+
+/// The toolpath's size and time, for the notice.
+fn add_totals(tp: &Toolpath, notice: &mut Notice) -> crate::toolpath::ToolpathStats {
+    let st = tp.stats(5000.0, None);
+    notice.value("moves", st.moves);
+    notice.value("cutting_length_mm", r3(st.cutting_length));
+    notice.value("time_s", r3(st.time_s));
+    st
+}
+
+/// Checks an operation's entries against the stock it starts on (`None`: not known, or not in the
+/// operation's frame), as the operations before it leave it: a tool that does not cut at its
+/// centre must not go straight down into it, and one that does should have ramped if a ramp is
+/// set.
+pub fn check_entries(op: &Operation, tool: &Tool, tp: &Toolpath, stock: Option<&crate::simulate::StockMap>) -> Option<Issue> {
+    // Drilling is meant to go straight down; whether the tool may is settled before.
+    if tool.is_laser() || op.kind.axes() != 3 || matches!(op.kind, OpKind::Drill { .. }) {
+        return None;
+    }
+    let may = tool.cuts_at_centre();
+    let angle = match op.linking.ramp {
+        crate::linking::Ramp::Plunge => None,
+        crate::linking::Ramp::Helix { angle_deg, .. } | crate::linking::Ramp::Zigzag { angle_deg } | crate::linking::Ramp::Profile { angle_deg } => {
+            op.kind.ramps_in().then_some(angle_deg)
+        }
+    };
+    if may && angle.is_none() {
+        return None;
+    }
+    let Some(stock) = stock else {
+        let plunges = tp.moves.iter().any(|m| m.kind == crate::toolpath::MoveKind::Plunge);
+        return (!may && plunges).then(|| {
+            Issue::warning(
+                "entries_unchecked",
+                format!(
+                    "`{}` does not cut at its centre, and whether its plunges meet solid material was not checked: the stock here is not known",
+                    tool.name
+                ),
+            )
+        });
+    };
+    let found = crate::linking::solid_entries(tp, tool, stock);
+    let worst = found.iter().max_by(|a, b| a.depth.total_cmp(&b.depth))?;
+    let at =
+        format!("{} place(s), {:.2} mm deep at ({:.1}, {:.1}, {:.1}) at the worst", found.len(), worst.depth, worst.at.x, worst.at.y, worst.at.z);
+    let issue = if may {
+        let angle = angle.unwrap_or_default();
+        Issue::warning(
+            PLUNGE_INTO_SOLID,
+            format!(
+                "`{}` goes straight down into solid material, though a ramp of at most {angle}° is set, where no helix or ramp fits: {at}",
+                tool.name
+            ),
+        )
+        .limit(angle)
+    } else {
+        Issue::error(PLUNGE_INTO_SOLID, format!("`{}` does not cut at its centre, but goes straight down into solid material: {at}", tool.name))
+            .suggest(serde_json::json!(
+                "ramp in, leave less stock for a finish, start from a drilled hole, or use a tool that cuts at its centre (center_cutting: true)"
+            ))
+    };
+    Some(issue.parameter("tool", tool.id))
 }
 
 /// Runs the operation's generator.
@@ -1045,10 +1212,7 @@ pub fn generate(op: &Operation, ctx: &Context) -> Result<(Toolpath, Notice)> {
         OpKind::LaserCut { .. } | OpKind::LaserEngrave { .. } => laser::generate(op, ctx)?,
         OpKind::TurnFace { .. } | OpKind::TurnProfile { .. } | OpKind::TurnGroove { .. } | OpKind::TurnThread { .. } => turning::generate(op, ctx)?,
     };
-    let st = tp.stats(5000.0, None);
-    notice.value("moves", st.moves);
-    notice.value("cutting_length_mm", r3(st.cutting_length));
-    notice.value("time_s", r3(st.time_s));
+    let st = add_totals(&tp, &mut notice);
     notice.value("min_z_mm", r3(st.min_z));
     notice.value("max_tilt_deg", r3(st.max_tilt_deg));
     if tp.is_empty() {

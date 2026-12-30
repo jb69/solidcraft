@@ -2867,6 +2867,13 @@ fn cooling_is_checked_against_what_is_fitted() {
         [Coolant::Flood, Coolant::Mist, Coolant::Air, Coolant::ThroughTool, Coolant::Off].map(|c| asks(&wet, c)),
         [true, false, false, true, false]
     );
+    // Flood is a new tool's default, so it is a note; mist was asked for, so it is a warning.
+    let how = |c: Coolant| {
+        let mut t = tool.clone();
+        t.feeds.coolant = c;
+        dry.check(&t, &Toolpath::new()).into_iter().find(|i| i.code == "coolant").map(|i| i.severity)
+    };
+    assert_eq!((how(Coolant::Flood), how(Coolant::Mist)), (Some(crate::notice::Severity::Info), Some(crate::notice::Severity::Warning)));
     // A machine whose cooling is not known is not second-guessed.
     assert!(!asks(&Machine::three_axis(), Coolant::Flood));
     // The kit mists aluminium only where the unit is fitted; wood, plastic and the laser get air.
@@ -2906,9 +2913,11 @@ fn a_program_for_a_misting_machine_says_what_to_check() {
     assert_eq!(codes, ["mist_command", "mist_setup"]);
     assert!(g.contains("M7\n") && g.contains("M9\n"), "{g}");
     assert_eq!(post("a1s_atc_mql", &mill, true).1, ["mist_command", "mist_setup", "mist_laser"]);
-    // Air shares the code, so it is worth checking too; no cooling is not.
+    // Air shares the code, so it is worth checking too, and so does flood; no cooling is not.
     mill.feeds.coolant = Coolant::Air;
     assert_eq!(post("a1s_atc_mql", &mill, false).1, ["mist_command"]);
+    mill.feeds.coolant = Coolant::Flood;
+    assert!(post("a1s_atc_mql", &mill, false).1.contains(&"mist_command".to_string()));
     mill.feeds.coolant = Coolant::Off;
     assert!(post("a1s_atc_mql", &mill, false).1.is_empty());
     // Without the unit, asking for mist is what is wrong.

@@ -351,11 +351,11 @@ impl Writer<'_> {
 fn mist_issues(post: &Post, ops: &[PostOperation], notice: &mut Notice) {
     let run = || ops.iter().filter(|o| !o.toolpath.is_empty());
     let cooled = |c: Coolant| run().any(|o| !o.toolpath.laser && o.tool.feeds.coolant == c);
-    if post.id == "makera" && (cooled(Coolant::Mist) || cooled(Coolant::Air)) {
+    if post.id == "makera" && run().any(|o| !o.toolpath.laser && o.tool.feeds.coolant != Coolant::Off) {
         notice.issue(Issue::warning(
             "mist_command",
             format!(
-                "Makera has not published the command that switches its mist unit. The program writes {} for air and for mist alike: check on the machine which of them it starts, before cutting",
+                "Makera has not published the command that switches its mist unit. The program writes {} for every kind of cooling: check on the machine which of them it starts, before cutting",
                 post.mist_code
             ),
         ));

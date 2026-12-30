@@ -424,8 +424,10 @@ impl Machine {
         if !self.cools_with(f.coolant) {
             let has: Vec<&str> = self.cooling.iter().map(|c| c.name()).collect();
             let instead = self.cooling.first().copied().unwrap_or(Coolant::Off);
+            // Flood is what a tool says when nobody chose: worth knowing, not a fault.
+            let issue = if f.coolant == Coolant::Flood { Issue::info } else { Issue::warning };
             out.push(
-                Issue::warning(
+                issue(
                     "coolant",
                     format!(
                         "T{} {} asks for {} cooling; the {who} has {}. Change the tool's cooling, or the machine's when it is fitted",

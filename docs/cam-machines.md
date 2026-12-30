@@ -78,7 +78,7 @@ Lengths are in millimetres, speeds in rev/min or mm/min, and power in watts. A z
 | `max_feed`, `rapid_feed`, `rotary_rapid_deg_min` | How fast it moves. |
 | `tool_changer` | `{kind: automatic, slots}`, `{kind: manual}` or `{kind: unknown}`. |
 | `collets` | The shank sizes its collets take. |
-| `cooling` | The cooling fitted: any of `air`, `mist`, `flood`, `through_tool`. Empty means not known. A tool that asks for another kind gets a `coolant` warning. |
+| `cooling` | The cooling fitted: any of `air`, `mist`, `flood`, `through_tool`. Empty means not known. A tool that asks for another kind gets a `coolant` warning, or a note when it asks for flood, which is what a new tool says until someone chooses. |
 | `rotary_capacity` | The largest stock a rotary module takes: `[diameter, length]`. |
 | `laser` | `{power_w, wavelength_nm, builtin, spot_mm}` when it has a laser. |
 | `tcp`, `linearisation_tolerance`, `max_rotary_step_deg` | How the control moves rotary axes. |

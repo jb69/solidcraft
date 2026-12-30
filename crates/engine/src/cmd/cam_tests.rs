@@ -802,10 +802,11 @@ fn rest_roughing_cuts_only_what_the_larger_tool_left() {
     let rest = run(&mut s, "cam.operation.adaptive3d", with(json!({"tool": small, "stepdown": 3, "rest_machining": true})))["id"].as_u64().unwrap();
     let full = run(&mut s, "cam.operation.adaptive3d", with(json!({"tool": small, "stepdown": 3})))["id"].as_u64().unwrap();
     run(&mut s, "cam.generate", json!({}));
-    let notices = run(&mut s, "cam.notices", json!({}));
-    let length = |id: u64| {
-        let n = notices["notices"].as_array().unwrap().iter().find(|n| n["operation"] == id).unwrap();
-        n["values"]["cutting_length_mm"].as_f64().unwrap_or(0.0)
+    use solidcraft_geom::prelude::*;
+    // The passes alone: ramping down into the hole is longer than the passes in it.
+    let length = |id: u64| -> f64 {
+        let moves = &s.cam.operations[&id].toolpath.moves;
+        moves.windows(2).filter(|w| w[1].kind == solidcraft_cam::toolpath::MoveKind::Cut).map(|w| w[0].to.dist(w[1].to)).sum()
     };
     let (rest_len, full_len) = (length(rest), length(full));
     // The 6 mm tool leaves the pocket's corners and the 6 mm hole; the frame of stock beyond the
@@ -1833,6 +1834,91 @@ fn plate() -> (Session, u64) {
         json!({"setup": setup, "tool": drill, "break_through": 0.5, "geometry": {"source": "holes", "points": [[15.4, 12, 6], [87.4, 12, 6], [15.4, 52, 6], [87.4, 52, 6]]}}),
     );
     (s, setup)
+}
+
+#[test]
+fn a_finish_after_roughing_that_left_stock_ramps_in_and_can_be_posted() {
+    // 0.5 mm is left on a flat top, then finished with a 6 mm bull nose that does not cut at its
+    // centre: each pass starts on the part, where it used to plunge.
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 50, "width": 40, "height": 10, "body_name": "Part"}));
+    let mill = add_flat(&mut s, 6.0);
+    let bull = run(
+        &mut s,
+        "cam.tool.add",
+        json!({"name": "bull", "kind": "bull", "diameter": 6, "corner_radius": 1, "flute_length": 20, "overall_length": 50}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let setup =
+        run(&mut s, "cam.setup.create", json!({"machine": TEST_MILL.clone(), "stock": {"mode": "fixed_box", "min": [0, 0, 0], "max": [50, 40, 12]}}))
+            ["id"]
+            .as_u64()
+            .unwrap();
+    run(
+        &mut s,
+        "cam.operation.add",
+        json!({"setup": setup, "type": "pocket3d", "tool": mill, "stepover": 3, "stepdown": 2, "stock_to_leave_axial": 0.5, "heights": {"bottom": 9}}),
+    );
+    let finish = run(
+        &mut s,
+        "cam.operation.add",
+        json!({"setup": setup, "type": "parallel", "tool": bull, "stepover": 3, "heights": {"bottom": 9}, "boundary": {"source": "stock", "containment": "inside"}}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let g = run(&mut s, "cam.generate", json!({}));
+    let notice = &g["setups"][0]["operations"][1]["notice"];
+    assert!(!notice.to_string().contains("plunge_into_solid"), "{notice}");
+    assert!(notice["values"]["entries_ramped"].as_u64().is_some_and(|n| n > 0), "{notice}");
+    // Told to plunge, it is still an error.
+    run(&mut s, "cam.operation.set", json!({"operation": finish, "linking": {"ramp": {"type": "plunge"}}}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    assert!(g["setups"][0]["operations"][1]["notice"].to_string().contains("plunge_into_solid"), "{g}");
+}
+
+#[test]
+fn a_tool_that_cannot_cut_at_its_centre_is_stopped_from_drilling_before_posting() {
+    let (mut s, setup) = plate();
+    let ops = s.doc.manufacture.setup(setup).unwrap().operations.clone();
+    let (pocket, holes, mill, drill) = (ops[0].id, ops[1].id, ops[0].tool, ops[1].tool);
+    let codes = |v: &Value| -> Vec<(String, String)> {
+        let text = |x: &Value| x.as_str().unwrap_or("").to_string();
+        v["issues"].as_array().into_iter().flatten().map(|i| (text(&i["severity"]), text(&i["code"]))).collect()
+    };
+    let of = |v: &Value, k: usize| codes(&v["setups"][0]["operations"][k]["notice"]);
+    // A flat end mill may not until it is said; a drill may. The pocket is entered by a helix.
+    let list = run(&mut s, "cam.tool.list", json!({}));
+    assert_eq!((&list["tools"][0]["center_cutting"], &list["tools"][1]["center_cutting"]), (&json!(false), &json!(true)), "{list}");
+    run(&mut s, "cam.generate", json!({}));
+    assert_eq!(run(&mut s, "cam.post", json!({"setup": setup}))["verified"], "pass");
+    // Told to plunge, it is an error, and nothing is posted.
+    run(&mut s, "cam.operation.set", json!({"operation": pocket, "linking": {"ramp": {"type": "plunge"}}}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    let error = |c: &str| ("error".to_string(), c.to_string());
+    assert!(of(&g, 0).contains(&error("plunge_into_solid")), "{g}");
+    let v = run(&mut s, "cam.verify", json!({}));
+    assert_eq!(v["result"], "fail", "{v}");
+    assert!(codes(&v["notice"]).contains(&error("plunge_into_solid")), "{v}");
+    let e = fails(&mut s, "cam.post", json!({"setup": setup}));
+    assert!(e.contains("does not cut at its centre"), "{e}");
+    // With a tool that can, the same toolpath is what was asked for.
+    run(&mut s, "cam.tool.set", json!({"tool": mill, "center_cutting": true}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    assert!(!of(&g, 0).iter().any(|c| c.1 == "plunge_into_solid"), "{g}");
+    assert_eq!(run(&mut s, "cam.post", json!({"setup": setup}))["verified"], "pass");
+    // The holes drilled with a tool that cannot: no toolpath, and an error that says why.
+    run(&mut s, "cam.tool.set", json!({"tool": drill, "center_cutting": false}));
+    let g = run(&mut s, "cam.generate", json!({}));
+    assert!(of(&g, 1).contains(&error("not_center_cutting")), "{g}");
+    assert!(s.cam.operations[&holes].toolpath.is_empty());
+    assert_eq!(run(&mut s, "cam.verify", json!({}))["result"], "fail");
+    // Another kind of tool starts over, unless it is said again.
+    let t = run(&mut s, "cam.tool.set", json!({"tool": mill, "kind": "bull", "corner_radius": 0.5}));
+    assert_eq!(t["center_cutting"], false, "{t}");
+    let t = run(&mut s, "cam.tool.set", json!({"tool": mill, "kind": "flat", "center_cutting": true}));
+    assert_eq!(t["center_cutting"], true, "{t}");
+    fails(&mut s, "cam.tool.set", json!({"tool": mill, "center_cutting": "yes"}));
 }
 
 #[test]

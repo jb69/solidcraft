@@ -49,13 +49,23 @@ impl Material {
         }
     }
 
-    /// Spindle speed asked for before the machine's limit.
-    fn rpm(self) -> f64 {
+    /// Spindle speed asked for before the machine's limit. A fast spindle (20 000 rev/min and
+    /// up) keeps the same chip load at a higher speed, short of its top; plastic stays slow,
+    /// since it melts.
+    fn rpm(self, machine: &Machine) -> f64 {
+        let fast = machine.spindle_rpm_max >= 20_000.0;
         match self {
-            Material::Aluminium => 12000.0,
+            Material::Aluminium if fast => 18000.0,
+            Material::Wood if fast => 20000.0,
             Material::Wood => 15000.0,
-            Material::Plastic => 12000.0,
+            Material::Aluminium | Material::Plastic => 12000.0,
         }
+    }
+
+    /// The cooling to start with: oil mist for aluminium where the machine has it, else air.
+    /// Oil would stain wood, and some plastics crack in it.
+    fn coolant(self, machine: &Machine) -> Coolant {
+        if self == Material::Aluminium && machine.has_mist() { Coolant::Mist } else { Coolant::Air }
     }
 
     /// Specific cutting force: `kc1.1` (N/mm², the force on a 1 mm × 1 mm chip) and the
@@ -91,13 +101,14 @@ impl Material {
 /// Every kit by id.
 pub const KITS: &[&str] = &["makera_essential"];
 
-/// Makera's 1/8" shank bit set as sold for the Carvera, Carvera Air and Z1: single-flute flat
+/// Makera's 1/8" shank bit set as sold for the Carvera, Carvera Air and Z1, which the A1S takes
+/// too: single-flute flat
 /// end mills, two-flute ball end mills, a 90° chamfer bit, a 30° engraving bit and twist
 /// drills, in 3.175, 2 and 1 mm. Feeds come from chip loads for `material`, scaled down for
 /// the smaller cutters, with the speed and feed held within `machine`'s limits.
 pub fn makera_essential(machine: &Machine, material: Material) -> Vec<Tool> {
     let (cl_flat, cl_ball) = material.chip_load();
-    let (rpm, _) = machine.clamp_rpm(material.rpm());
+    let (rpm, _) = machine.clamp_rpm(material.rpm(machine));
     let (drill_rpm, _) = machine.clamp_rpm(6000.0);
     let cap = |f: f64| if machine.max_feed > 0.0 { f.min(machine.max_feed * 0.8) } else { f };
     let scale = |d: f64| (d / 3.175).clamp(0.3, 1.0);
@@ -109,7 +120,7 @@ pub fn makera_essential(machine: &Machine, material: Material) -> Vec<Tool> {
         lead_in: cap(cutting).round(),
         lead_out: cap(cutting).round(),
         retract: 0.0,
-        coolant: Coolant::Air,
+        coolant: material.coolant(machine),
         clockwise: true,
     };
     let mut out = Vec::new();

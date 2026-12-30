@@ -660,6 +660,9 @@ pub fn analyze(bodies: &[BodyInput], machine: &Machine, stock: Option<(Vec3, Vec
         limits.insert("largest_shank_mm".into(), json!(largest));
         limits.insert("collets_mm".into(), json!(machine.collets));
     }
+    if !machine.cooling.is_empty() {
+        limits.insert("cooling".into(), json!(machine.cooling));
+    }
     if let crate::machine::ToolChanger::Automatic { slots } = machine.tool_changer {
         limits.insert("tool_slots".into(), json!(slots));
     }

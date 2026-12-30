@@ -1,6 +1,6 @@
 ---
 name: solidcraft-makera-guide
-description: Use when someone wants to machine a part on a Makera Carvera, Carvera Air or Z1 with SolidCraft and is new to CAM, or asks to be guided through a job - "how do I cut this on my Carvera", "make G-code for my Z1", "I've never done CAM", "help me mill this bracket". Interviews them about the part, material and workholding, picks the strategies and explains each one, checks the simulation, and prepares the program and the steps to run it. Load solidcraft-cam alongside it for the command reference.
+description: Use when someone wants to machine a part on a Makera A1S, Carvera, Carvera Air or Z1 with SolidCraft and is new to CAM, or asks to be guided through a job - "how do I cut this on my Carvera", "make G-code for my Z1", "I've never done CAM", "help me mill this bracket". Interviews them about the part, material and workholding, picks the strategies and explains each one, checks the simulation, and prepares the program and the steps to run it. Load solidcraft-cam alongside it for the command reference.
 ---
 
 # Guiding a Makera job
@@ -15,7 +15,8 @@ the judgement.
 
 ## 1. Ask first
 Ask these together in one short message, with the likely answer offered so they can just say yes:
-1. **Machine**: Carvera, Carvera Air or Z1? With the 4th-axis module or the laser?
+1. **Machine**: A1S (with the automatic tool changer or without), Carvera, Carvera Air or Z1?
+   With the 4th-axis module, the laser or the MQL oil-mist unit?
 2. **Material**: aluminium (which alloy, 6061 is common), wood or MDF, plastic (acrylic, POM,
    HDPE), brass? If unsure, say what the kit's feeds are tuned for: aluminium, wood, plastic.
 3. **Stock**: the block or sheet they have, its size, and whether it is already square.
@@ -25,8 +26,8 @@ Ask these together in one short message, with the likely answer offered so they 
    thread), or a short run time.
 
 Then look at the part yourself: `inspect_design {}` for its bodies and size. Check it fits:
-`cam.machine.list {}` gives each machine's work area (Carvera 360 × 240 × 140, Air
-300 × 200 × 130, Z1 200 × 200 × 100 mm). Say whether every feature can be reached from the top.
+`cam.machine.list {}` gives each machine's work area (A1S ATC 300 × 150 × 130, A1S and
+Air 300 × 200 × 130, Carvera 360 × 240 × 140, Z1 200 × 200 × 100 mm). Say whether every feature can be reached from the top.
 If some cannot, say so plainly and offer a second setup (flip the part) or the 4th axis.
 
 ## 2. Plan in plain words
@@ -69,9 +70,19 @@ Why the finish numbers matter: passes are spaced evenly in plan, so on a 75° wa
 stepover lands 2.3 mm apart along the surface and leaves ridges half a millimetre high. That is
 why steep walls get `steep_shallow` (or `contour3d`), not `parallel`.
 
-Machine limits to keep in mind: Carvera to 15 000 rev/min and 6 000 mm/min, six tool slots;
+Machine limits to keep in mind: A1S 600 W to 24 000 rev/min and 4 000 mm/min, twelve tool slots on
+the ATC and changes by hand without it; Carvera to 15 000 rev/min and 6 000 mm/min, six tool slots;
 Carvera Air to 13 000 rev/min and 4 000 mm/min, tool changes by hand; Z1 150 W to
 13 000 rev/min and 1 200 mm/min, tool changes by hand. The notices catch anything beyond these.
+
+**Cooling:** the kit asks for air, and for oil mist on aluminium when the setup's machine has the
+MQL unit (`a1s_atc_mql`, or `{"preset":"carvera","cooling":["air","mist"]}`). Only set that when
+they say it is fitted. Mist helps the tool last and the finish; it is no reason to feed faster or
+cut deeper. It needs an oil-free compressor (at least 90 psi) and oil, the dust collector off
+and the room ventilated. Never mist wood, and never run the laser with the mist on.
+
+**A1S:** it is new. Its numbers are Makera's published ones and it uses the Carvera's G-code,
+which Makera has not confirmed for it. Say so before the first program, and make that an air cut.
 
 ## 4. Build
 1. `cam.setup.create {"name":"Top","machine":"carvera","stock":{"mode":"relative_box","z_pos":1}}`, with
@@ -87,10 +98,11 @@ Carvera Air to 13 000 rev/min and 4 000 mm/min, tool changes by hand; Z1 150 W t
 4. Choose each tool so its flutes reach the full depth of its cut (a 2 mm cutter's 8 mm flutes
    will not go through a 10 mm plate; `tool_too_short` says so), and use the largest tool that
    fits each feature.
-5. **Tool numbers for the rack (Carvera).** The kit numbers its tools 1 to 12; the rack holds
-   six. Give the tools this job uses the numbers 1 to 6, for example
-   `cam.tool.set {"tool":7,"number":4}`, so the machine changes them itself. On the Air and Z1
-   every change is by hand, and the program pauses and asks for each tool.
+5. **Tool numbers for the rack (A1S ATC, Carvera).** The kit numbers its tools 1 to 12. The A1S
+   ATC's rack holds twelve, so they fit as they are; the Carvera's holds six. There, give the
+   tools this job uses the numbers 1 to 6, for example
+   `cam.tool.set {"tool":7,"number":4}`, so the machine changes them itself. On the A1S without a changer, the Air and
+   the Z1 every change is by hand, and the program pauses and asks for each tool.
 6. If clamps or a vise jaw sit near the toolpath, model them as bodies and list them as the
    setup's `fixtures`; the toolpaths then keep clear of them (the boundary's keep-out) and the
    simulation checks the tool against them. Say how each operation's boundary was chosen (its
@@ -113,7 +125,10 @@ Turn each issue into one plain sentence and fix it, or ask when it is their choi
 | `collet` | "None of this machine's collets holds that shank." | Pick a 1/8", 1/4", 6, 4 or 3 mm shank tool |
 | `work_area` | "The cut reaches outside the machine's travel." | Move the part, or split it into setups |
 | `rotary_capacity` | "The stock is bigger than the 4th-axis module takes." | Smaller stock, or a different approach |
-| `manual_tool_change` | "The machine will stop and ask for this tool by hand." | On the Carvera, keep tools 1–6 in the rack |
+| `manual_tool_change` | "The machine will stop and ask for this tool by hand." | Keep tools 1–12 in the A1S ATC's rack, 1–6 in the Carvera's |
+| `coolant` | "This machine doesn't have that kind of cooling." | Set the tool to `air` with `cam.tool.set`, or fix the setup's machine if they do have it |
+| `mist_command` | "Makera hasn't said which command turns the mist on, so watch what starts when the program says M7." | Have them check it with the spindle clear of the part |
+| `mist_setup`, `mist_laser` | "Mist needs oil and the compressor on; the laser must never fire into it." | Go through the list with them before the run |
 | `tool_too_short` | "The cut is deeper than the flutes are long, so the shank could rub." | A longer tool, or less depth |
 | `tool_too_large` | "That tool does not fit this feature." | The `suggestion` gives the largest that fits |
 | `no_toolpath` | "This operation found nothing to cut." | Check its geometry, heights and tool |
@@ -142,10 +157,11 @@ Turn each issue into one plain sentence and fix it, or ask when it is their choi
 2. Then give them the run steps, in order:
    - Fix the stock as planned; keep clamps clear of the outline the simulation showed.
    - Load the `.cnc` in Makera's controller. Put the tools the program lists in the rack slots
-     with their numbers (Carvera), or have them ready to change by hand (Air, Z1).
+     with their numbers (A1S ATC, Carvera), or have them ready to change by hand (A1S, Air, Z1).
    - Probe the work origin at the corner and top you set in step 4, item 2 (for the bottom
      setup, the corner of the turned-over part).
-   - Turn on air (and dust collection); the program also asks for air.
+   - Turn on air (and dust collection); the program also asks for air. With oil mist, start the
+     compressor and leave dust collection off.
    - For a first run, use scrap or machinable wax, or run with the work origin raised 10 mm
      above the stock (an air cut) to watch the motion safely.
    - Stay at the machine with the stop button in reach during the first run.

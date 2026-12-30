@@ -1060,6 +1060,21 @@ fn setup_fields(
                 let Some(v) = mo.get_mut(&key) else { continue };
                 match key.as_str() {
                     "tool_changer" => group(ui, "Tool changer", |ui| tagged(ui, inputs, &path, v, "kind", &changers)),
+                    // What is fitted, one tick each (none: not known).
+                    "cooling" => {
+                        let Value::Array(fitted) = v else { continue };
+                        for (kind, label) in
+                            [("air", "Air blast"), ("mist", "Oil mist (MQL)"), ("flood", "Flood coolant"), ("through_tool", "Through-tool coolant")]
+                        {
+                            let mut on = fitted.iter().any(|x| x == kind);
+                            if crate::ui_kit::checkbox(ui, label, &mut on).on_hover_text(path.as_str()).changed() {
+                                fitted.retain(|x| x != kind);
+                                if on {
+                                    fitted.push(json!(kind));
+                                }
+                            }
+                        }
+                    }
                     "laser" => {
                         let mut on = !v.is_null();
                         crate::ui_kit::checkbox(ui, "Laser module", &mut on).on_hover_text(path.as_str());

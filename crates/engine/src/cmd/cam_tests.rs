@@ -1410,6 +1410,33 @@ fn the_origin_goes_to_a_coordinate_a_point_of_the_stock_or_model_or_a_placed_poi
 }
 
 #[test]
+fn a1s_job_with_mist_is_set_up_checked_and_posted() {
+    let mut s = block();
+    let setup = run(&mut s, "cam.setup.create", json!({"machine": "a1s_atc_mql"}))["id"].as_u64().unwrap();
+    // The kit follows the setup's machine: mist for aluminium.
+    let kit = run(&mut s, "cam.tool.kit", json!({"material": "aluminium"}));
+    assert_eq!((kit["machine"].as_str(), kit["tools"][0]["feeds"]["coolant"].as_str()), (Some("Makera A1S ATC + MQL"), Some("mist")), "{kit}");
+    let flat = kit["tools"][0]["id"].as_u64().unwrap();
+    let face = json!({"setup": setup, "type": "face", "tool": flat, "stepover": 2, "stepdown": 0.5, "heights": {"bottom": {"from": "model_top", "offset": 0}}});
+    run(&mut s, "cam.operation.add", face);
+    let codes =
+        |v: &Value| v["notice"]["issues"].as_array().unwrap().iter().filter_map(|i| i["code"].as_str().map(str::to_string)).collect::<Vec<_>>();
+    run(&mut s, "cam.generate", json!({"setup": setup}));
+    let post = run(&mut s, "cam.post", json!({"allow_unverified": true}));
+    assert_eq!(post["post"], "makera");
+    assert!(codes(&post).iter().any(|c| c == "mist_command") && !codes(&post).iter().any(|c| c == "coolant"), "{}", post["notice"]);
+    // The unit taken off: the tool still asks for mist, and is told so.
+    run(&mut s, "cam.machine.set", json!({"setup": setup, "machine": "a1s_atc"}));
+    run(&mut s, "cam.generate", json!({"setup": setup}));
+    let post = run(&mut s, "cam.post", json!({"allow_unverified": true}));
+    assert!(codes(&post).iter().any(|c| c == "coolant") && !codes(&post).iter().any(|c| c == "mist_command"), "{}", post["notice"]);
+    // A Carvera with the unit: its preset with the cooling changed.
+    run(&mut s, "cam.machine.set", json!({"setup": setup, "machine": {"preset": "carvera", "cooling": ["air", "mist"]}}));
+    let m = &s.doc.manufacture.setup(setup).unwrap().machine;
+    assert!(m.has_mist() && m.model == "Carvera" && m.cooling.len() == 2);
+}
+
+#[test]
 fn machines_are_files_a_design_can_add_to() {
     let mut s = block();
     // The shipped files: every machine with its documentation, Makera's among them.

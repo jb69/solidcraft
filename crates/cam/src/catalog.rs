@@ -23,6 +23,8 @@ const BUILTIN: &[&str] = &[
     include_str!("../machines/generic-5-axis-trunnion-ac.json"),
     include_str!("../machines/generic-5-axis-trunnion-bc.json"),
     include_str!("../machines/generic-5-axis-head-head-bc.json"),
+    include_str!("../machines/makera-a1s-atc.json"),
+    include_str!("../machines/makera-a1s.json"),
     include_str!("../machines/makera-carvera.json"),
     include_str!("../machines/makera-carvera-air.json"),
     include_str!("../machines/makera-z1.json"),
@@ -279,6 +281,9 @@ fn machine_ok(id: &str, m: &Machine) -> Result<()> {
             return Err(CamError::Param(format!("machine `{id}`: a collet size is {c} mm; it is above 0 and at most 100")));
         }
     }
+    if m.cooling.len() > MAX_LIST {
+        return Err(CamError::TooLarge(format!("machine `{id}`: at most {MAX_LIST} kinds of cooling")));
+    }
     if let ToolChanger::Automatic { slots } = m.tool_changer
         && !(1..=1000).contains(&slots)
     {
@@ -330,7 +335,7 @@ mod tests {
             let f = MachineFile::parse(t).unwrap_or_else(|e| panic!("{e}: {}", &t[..t.len().min(80)]));
             assert!(f.entries().unwrap().iter().all(|e| !e.machine.name.is_empty()));
         }
-        assert_eq!(builtin().len(), 14, "the four generic machines, three Makera machines, the STARMACNC 6060 and their six options");
+        assert_eq!(builtin().len(), 22, "the four generic machines, five Makera machines, the STARMACNC 6060 and their twelve options");
     }
 
     #[test]
@@ -353,6 +358,8 @@ mod tests {
             ("machine", serde_json::json!({"name": "x", "spindle_rpm_min": 9000, "spindle_rpm_max": 100})),
             ("machine", serde_json::json!({"name": "x", "collets": [-3]})),
             ("machine", serde_json::json!({"name": "x", "tool_changer": {"kind": "automatic", "slots": 0}})),
+            ("machine", serde_json::json!({"name": "x", "cooling": ["lava"]})),
+            ("machine", serde_json::json!({"name": "x", "cooling": vec!["air"; 40]})),
             ("machine", serde_json::json!({"name": ""})),
             ("aliases", serde_json::json!(vec!["a"; 40])),
             ("aliases", serde_json::json!(["z1"])),

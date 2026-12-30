@@ -2789,7 +2789,7 @@ fn makera_post_writes_the_carvera_dialect_and_holds_the_machine_limits() {
 #[test]
 fn makera_kit_feeds_stay_within_the_machine() {
     use crate::kits::{Material, makera_essential};
-    for m in [Machine::makera_carvera(), Machine::makera_carvera_air(), Machine::makera_z1()] {
+    for m in [Machine::makera_a1s_atc(), Machine::makera_a1s(), Machine::makera_carvera(), Machine::makera_carvera_air(), Machine::makera_z1()] {
         for mat in [Material::Aluminium, Material::Wood, Material::Plastic] {
             let tools = makera_essential(&m, mat);
             // Eleven cutters, and a laser tool for the machine's module.
@@ -2810,9 +2810,110 @@ fn makera_kit_feeds_stay_within_the_machine() {
     assert!((tools[0].feeds.spindle_rpm - 12000.0).abs() < 1e-9);
     assert!((tools[0].feeds.cutting - 300.0).abs() < 1.0, "{:?}", tools[0].feeds);
     assert!(tools[2].feeds.cutting < tools[0].feeds.cutting);
+    // The A1S's faster spindle keeps the chip load, so it feeds faster: 18 000 rev/min, 450 mm/min.
+    let tools = makera_essential(&Machine::makera_a1s_atc(), Material::Aluminium);
+    assert_eq!((tools[0].feeds.spindle_rpm, tools[0].feeds.cutting), (18000.0, 450.0));
     // Wood on the Z1: feeds are capped by the Z1's 1 200 mm/min travel.
     let tools = makera_essential(&Machine::makera_z1(), Material::Wood);
     assert!(tools.iter().all(|t| t.feeds.cutting <= 960.0 + 1e-9));
+}
+
+#[test]
+fn a1s_presets_carry_the_published_numbers() {
+    use crate::machine::ToolChanger;
+    let atc = Machine::preset("A1S ATC").unwrap();
+    let a1s = Machine::preset("makera-a1s").unwrap();
+    assert_eq!((atc.work_area, a1s.work_area), (Vec3::new(300.0, 150.0, 130.0), Vec3::new(300.0, 200.0, 130.0)));
+    assert_eq!((atc.tool_changer, a1s.tool_changer), (ToolChanger::Automatic { slots: 12 }, ToolChanger::Manual));
+    for m in [&atc, &a1s] {
+        assert_eq!((m.spindle_rpm_max, m.spindle_power_w, m.max_feed, m.post.as_str()), (24_000.0, 600.0, 4000.0, "makera"), "{}", m.name);
+        assert!(m.is_known() && !m.has_mist() && m.cools_with(crate::tool::Coolant::Air));
+    }
+    // Each option changes only what is fitted.
+    for base in ["a1s_atc", "a1s"] {
+        let m = Machine::preset(base).unwrap();
+        for (option, axes, mist) in [("4axis", 4, false), ("mql", 3, true), ("4axis_mql", 4, true)] {
+            let o = Machine::preset(&format!("{base}_{option}")).unwrap();
+            assert_eq!((o.axis_count(), o.has_mist(), o.work_area, o.tool_changer), (axes, mist, m.work_area, m.tool_changer), "{}", o.name);
+        }
+    }
+    // The rack takes room: a part that fits the A1S's bed can be too deep for the ATC's.
+    let mut tool = flat(3.175);
+    tool.shank_diameter = 3.175;
+    let mut deep = Toolpath::new();
+    deep.rapid(Vec3::new(0.0, 0.0, 5.0)).unwrap();
+    deep.cut(Vec3::new(0.0, 180.0, -1.0), 500.0).unwrap();
+    assert!(atc.check(&tool, &deep).iter().any(|i| i.code == "work_area"));
+    assert!(a1s.check(&tool, &deep).iter().all(|i| i.code != "work_area"));
+}
+
+#[test]
+fn cooling_is_checked_against_what_is_fitted() {
+    use crate::kits::{Material, makera_essential};
+    use crate::tool::Coolant;
+    let (dry, wet) = (Machine::preset("a1s_atc").unwrap(), Machine::preset("a1s_atc_mql").unwrap());
+    let mut tool = flat(3.175);
+    tool.shank_diameter = 3.175;
+    let asks = |m: &Machine, c: Coolant| {
+        let mut t = tool.clone();
+        t.feeds.coolant = c;
+        m.check(&t, &Toolpath::new()).into_iter().any(|i| i.code == "coolant")
+    };
+    assert_eq!(
+        [Coolant::Flood, Coolant::Mist, Coolant::Air, Coolant::ThroughTool, Coolant::Off].map(|c| asks(&dry, c)),
+        [true, true, false, true, false]
+    );
+    assert_eq!(
+        [Coolant::Flood, Coolant::Mist, Coolant::Air, Coolant::ThroughTool, Coolant::Off].map(|c| asks(&wet, c)),
+        [true, false, false, true, false]
+    );
+    // A machine whose cooling is not known is not second-guessed.
+    assert!(!asks(&Machine::three_axis(), Coolant::Flood));
+    // The kit mists aluminium only where the unit is fitted; wood, plastic and the laser get air.
+    let kinds = |m: &Machine, mat| makera_essential(m, mat).iter().map(|t| (t.is_laser(), t.feeds.coolant)).collect::<Vec<_>>();
+    assert!(kinds(&wet, Material::Aluminium).iter().all(|(laser, c)| *c == if *laser { Coolant::Air } else { Coolant::Mist }));
+    for (m, mat) in [(&dry, Material::Aluminium), (&wet, Material::Wood), (&wet, Material::Plastic)] {
+        assert!(kinds(m, mat).iter().all(|(_, c)| *c == Coolant::Air), "{} {mat:?}", m.name);
+    }
+    // Mist does not raise a feed.
+    let feeds = |m: &Machine| makera_essential(m, Material::Aluminium).iter().map(|t| (t.feeds.spindle_rpm, t.feeds.cutting)).collect::<Vec<_>>();
+    assert_eq!(feeds(&dry), feeds(&wet));
+}
+
+#[test]
+fn a_program_for_a_misting_machine_says_what_to_check() {
+    use crate::tool::Coolant;
+    let mut tp = Toolpath::new();
+    tp.rapid(Vec3::new(0.0, 0.0, 5.0)).unwrap();
+    tp.cut(Vec3::new(20.0, 0.0, -0.5), 400.0).unwrap();
+    let mut beam = Toolpath::new();
+    beam.laser = true;
+    beam.air = true;
+    beam.push(crate::toolpath::Move::new(MoveKind::Cut, Vec3::new(20.0, 0.0, 0.0), 1500.0).with_power(0.5)).unwrap();
+    let mut mill = flat(3.175);
+    mill.shank_diameter = 3.175;
+    mill.feeds.coolant = Coolant::Mist;
+    let laser = Tool { kind: crate::tool::ToolKind::Laser { wavelength_nm: 445.0 }, ..flat(0.1) };
+    let post = |machine: &str, mill: &Tool, with_laser: bool| {
+        let mut ops = vec![PostOperation { name: "mill", tool: mill, toolpath: &tp }];
+        if with_laser {
+            ops.push(PostOperation { name: "burn", tool: &laser, toolpath: &beam });
+        }
+        let p = post_program(&Post::makera(), &Machine::preset(machine).unwrap(), "m", &ops, 0.01).unwrap();
+        (p.gcode, p.notice.issues.iter().map(|i| i.code.clone()).filter(|c| c.starts_with("mist") || c == "coolant").collect::<Vec<_>>())
+    };
+    let (g, codes) = post("a1s_atc_mql", &mill, false);
+    assert_eq!(codes, ["mist_command", "mist_setup"]);
+    assert!(g.contains("M7\n") && g.contains("M9\n"), "{g}");
+    assert_eq!(post("a1s_atc_mql", &mill, true).1, ["mist_command", "mist_setup", "mist_laser"]);
+    // Air shares the code, so it is worth checking too; no cooling is not.
+    mill.feeds.coolant = Coolant::Air;
+    assert_eq!(post("a1s_atc_mql", &mill, false).1, ["mist_command"]);
+    mill.feeds.coolant = Coolant::Off;
+    assert!(post("a1s_atc_mql", &mill, false).1.is_empty());
+    // Without the unit, asking for mist is what is wrong.
+    mill.feeds.coolant = Coolant::Mist;
+    assert_eq!(post("a1s_atc", &mill, true).1, ["coolant"]);
 }
 
 #[test]

@@ -327,16 +327,16 @@ Every check needs to know the machine. A setup that names none gets a generic ma
 limits. Every result then carries `machine_unknown`, `cam.inspect` lists the setup, and
 `cam.post` refuses unless it is given `allow_unknown_machine: true`.
 
-## Makera machines (Carvera, Carvera Air, Z1)
+## Makera machines (A1S, Carvera, Carvera Air, Z1)
 
 Every machine, these included, is a machine file (`docs/cam-machines.md`): its numbers, options,
 tool kit, sources and notes, listed by `cam.machine.list`. A design can add its own with
 `cam.machine.define`.
 
-CAM stays generic, and the Makera desktop machines are first-class: presets `carvera`,
-`carvera_air` and `z1`, each with a `_4axis` variant for the maker's rotary module, carry the
+CAM stays generic, and the Makera desktop machines are first-class: presets `a1s_atc`, `a1s`,
+`carvera`, `carvera_air` and `z1`, each with a `_4axis` variant for the maker's rotary module, carry the
 published work area, gantry clearance, spindle range and power, maximum travel speed, tool
-changer (6-slot automatic on the Carvera, by hand on the Air and Z1), the collet sizes and the
+changer (12-slot automatic on the A1S ATC, 6-slot on the Carvera, by hand on the others), the collet sizes and the
 rotary module's stock capacity (`cam.machine.list` shows every number). With one of them on a
 setup:
 
@@ -344,7 +344,8 @@ setup:
   speed or feed past the machine's (`spindle_speed`, `feed_limit`: the post writes the maximum
   and says so), a shank no collet takes (`collet`), a toolpath wider than the work area
   (`work_area`, an error) or the rotary module's capacity (`rotary_capacity`), and tools beyond
-  the changer's slots or every change on a manual machine (`manual_tool_change`).
+  the changer's slots or every change on a manual machine (`manual_tool_change`), and cooling
+  the machine does not have (`coolant`).
 - `cam.post` picks the `makera` post by itself. It writes the control's own dialect as Makera
   documents it: millimetres only (`G21 G90 G94 G17`), `M6 T<n>` tool changes with the control
   measuring the tool length itself (no `G43`), `M7`/`M9` for the air blast, `G28` to park, the
@@ -358,11 +359,28 @@ setup:
 
 The Carvera's rotary module turns about X (`A`), continuous; Makera's firmware limits the rotary
 feed itself, so the post writes ordinary feeds. The firmware's manual-change prompt handles tools
-beyond the six slots, and all tools on the Air and Z1. Probing and work offsets are done on
+beyond the changer's slots, and all tools on the A1S without a changer, the Air and the Z1. Probing and work offsets are done on
 the machine (the controller's probing cycles set `G54`), not in the program.
 
+**A1S.** The A1S is based on the Carvera, so it uses the same post. Makera has not published its
+G-code, and no program from here has run on one: check the first program with an air cut. The
+`a1s_atc` rack takes 50 mm of the Y travel (150 mm instead of 200). Lift the rack off for the
+full bed and use `a1s`, with tools changed by hand.
+
+**Oil mist (MQL).** Makera's mist unit fits both A1S models, the Carvera and the Carvera Air,
+not the Z1. It needs its own compressor. Say that it is fitted with an `_mql` preset
+(`a1s_atc_mql`, `a1s_4axis_mql`) or, on a Carvera or Air, with
+`machine: {preset: carvera, cooling: [air, mist]}`. Then:
+
+- `cam.tool.kit` sets aluminium tools to `mist`. Wood and plastic stay on `air`. Speeds, feeds
+  and depths are the same with and without mist.
+- `cam.post` writes `M7` and `M9`, as for air, because Makera has not published the command that
+  switches the unit. `mist_command` asks for it to be checked on the machine.
+- `mist_setup` lists what misting needs: oil, the compressor, the dust collector off and the room
+  ventilated. `mist_laser` warns when the same program fires the laser, because oil mist burns.
+
 Laser: each preset carries its module (`laser`: the Carvera's built-in 2.5 W, the 5 W modules
-of the Air and Z1; 445 nm). The kit adds a laser tool (`kind: laser`, the spot as its
+of the A1S, Air and Z1; 445 nm). The kit adds a laser tool (`kind: laser`, the spot as its
 diameter). `laser_cut` follows curves with the kerf offset to a side in passes; `laser_engrave`
 fills the regions inside loops with raster lines, then their outline. Moves carry the beam's
 power (0..1); the `makera` post enters laser mode with `M321`, puts the beam at its focus with
@@ -449,7 +467,7 @@ end and returns its result.
 
 ## Post processors
 
-`makera` (Makera Carvera, Carvera Air and Z1, see above), `generic` (RS-274 for most 3-axis controls: tool changes, length offsets, canned drilling
+`makera` (Makera A1S, Carvera, Carvera Air and Z1, see above), `generic` (RS-274 for most 3-axis controls: tool changes, length offsets, canned drilling
 cycles), `grbl` (routers: no tool changer or canned cycles), `fiveaxis` (A/B/C words through
 the machine's kinematics; `G43.4` TCP when the machine has it, else machine coordinates with the
 moves linearised to the machine's tolerance) and `mach3` (Mach3: `G21 G90 G94 G17 G40 G49 G80`,

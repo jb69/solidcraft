@@ -1,7 +1,7 @@
 # SolidCraft CAM for Makera machines: a pathway to push their boundaries (draft)
 
 *A request to Makera for test machines, from an independent contributor to the open-source
-SolidCraft project. Draft of 28 October 2026.*
+SolidCraft project. Draft of 28 October 2026, updated 30 December 2026 for the A1S.*
 
 ## In one paragraph
 
@@ -10,7 +10,7 @@ that an AI assistant can drive end to end, developed in the open at
 `github.com/tangency-labs/solidcraft`. I am building a CAM module for it, on my own time, to
 contribute to that repository: it plans 2D, 3D, rotary and multi-axis toolpaths, turning on the
 rotary axis and laser work, simulates the stock as it is cut, and writes G-code. Makera's
-Carvera, Carvera Air and Z1 are the first machines it knows by name: their work areas,
+A1S, Carvera, Carvera Air and Z1 are the first machines it knows by name: their work areas,
 spindles, feeds, tool changers, collets, rotary modules and laser modules, a post for Makera's
 dialect, and a tool kit for the machines. It is at an early stage and none of it has run on a
 Makera machine yet. I am asking Makera to lend (or sell at cost) the machines to test it on. In
@@ -105,19 +105,22 @@ them directly.
 
 ## The Makera support
 
-| | Carvera | Carvera Air | Z1 |
-|---|---|---|---|
-| Work area | 360 × 240 × 140 mm | 300 × 200 × 130 mm | 200 × 200 × 100 mm |
-| Spindle | 200 W, to 15 000 rev/min | 200 W, to 13 000 rev/min | 150 W, to 13 000 rev/min |
-| Maximum feed | 6 000 mm/min | 4 000 mm/min | 1 200 mm/min |
-| Tool changer | 6-slot automatic | by hand (quick change) | by hand (quick change) |
-| Collets | 1/8" (1/4", 6, 4, 3 mm optional) | 1/8" (1/4", 6, 4 mm optional) | 1/8" (1/4", 6, 4, 3 mm optional) |
-| 4th-axis module | Ø92 × 240 mm | Ø92 × 200 mm | Ø80 × 150 mm |
-| Gantry clearance | 120 mm | 120 mm | 115 mm |
-| Laser | 2.5 W, built in | 5 W module | 5 W module |
+| | A1S ATC | A1S | Carvera | Carvera Air | Z1 |
+|---|---|---|---|---|---|
+| Work area | 300 × 150 × 130 mm | 300 × 200 × 130 mm | 360 × 240 × 140 mm | 300 × 200 × 130 mm | 200 × 200 × 100 mm |
+| Spindle | 600 W, to 24 000 rev/min | 600 W, to 24 000 rev/min | 200 W, to 15 000 rev/min | 200 W, to 13 000 rev/min | 150 W, to 13 000 rev/min |
+| Maximum feed | 4 000 mm/min | 4 000 mm/min | 6 000 mm/min | 4 000 mm/min | 1 200 mm/min |
+| Tool changer | 12-slot automatic | by hand (quick change) | 6-slot automatic | by hand (quick change) | by hand (quick change) |
+| Collets | 1/8" (1/4", 6, 4, 3 mm optional) | 1/8" (1/4", 6, 4, 3 mm optional) | 1/8" (1/4", 6, 4, 3 mm optional) | 1/8" (1/4", 6, 4 mm optional) | 1/8" (1/4", 6, 4, 3 mm optional) |
+| 4th-axis module | Ø92 × 200 mm | Ø92 × 200 mm | Ø92 × 240 mm | Ø92 × 200 mm | Ø80 × 150 mm |
+| Gantry clearance | 120 mm | 120 mm | 120 mm | 120 mm | 115 mm |
+| Laser | 5 W module | 5 W module | 2.5 W, built in | 5 W module | 5 W module |
+| Cooling | air, or MQL oil mist | air, or MQL oil mist | air, or MQL oil mist | air, or MQL oil mist | air |
 
-These are Makera's published figures, as SolidCraft's presets carry them (`carvera`,
-`carvera_air`, `z1`, each with a `_4axis` variant). They are machine specifications, not claims
+These are Makera's published figures, as SolidCraft's presets carry them (`a1s_atc`,
+`a1s`, `carvera`, `carvera_air`, `z1`, each with a `_4axis` variant; `_mql` on the A1S). The A1S
+is the machine I would most like to test on: it adds an automatic changer, three times the spindle
+power and oil mist, and good open CAM for it from launch would help its first owners. They are machine specifications, not claims
 about finished parts. I will correct any that Makera tells me are wrong.
 
 With a Makera preset on a setup:
@@ -125,7 +128,8 @@ With a Makera preset on a setup:
 - **Checks** run on every generate and post: spindle speed or feed past the machine's (the post
   writes the maximum and says so), a shank no collet takes, a toolpath larger than the work
   area, cuts beyond the 4th-axis module's capacity, tool changes beyond the six slots (or any
-  change on the Air and Z1), and a laser program on a machine without a laser.
+  change on the A1S without a changer, the Air and the Z1), cooling the machine does not have, and a
+  laser program on a machine without a laser.
 - **The `makera` post** writes the dialect as Makera documents it: millimetres only, `M6 T`
   tool changes with the control measuring tool length (no `G43`), `M7`/`M9` air blast, `G28`
   park, the `A` word for the 4th axis, no canned cycles (drilling and tapping are expanded),
@@ -159,10 +163,11 @@ them with Makera before cutting.
 
 | Tier | Machines | What it covers |
 |---|---|---|
-| **Ideal** | a Carvera with the 4th-axis module, plus a Carvera Air or Z1 with its laser and 4th-axis modules | every row of the test plan, on two machines |
+| **First choice** | an A1S ATC with the 4th-axis, laser and MQL modules | every row of the test plan on the newest machine, and the first runs of the A1S's own G-code and oil mist |
+| **Ideal, without an A1S** | a Carvera with the 4th-axis module, plus a Carvera Air or Z1 with its laser and 4th-axis modules | every row of the test plan, on two machines |
 | **Minimum** | one Carvera with the 4th-axis module | milling, drilling, rotary, turning, threads, and the 2.5 W built-in laser |
 
-Either tier on **loan** for the test period (I return it at my cost) or **at cost**. I will
+Any tier on **loan** for the test period (I return it at my cost) or **at cost**. I will
 cover materials, tooling wear and measuring equipment. I also ask for:
 
 - **One short call with an engineer** to answer the open questions below.
@@ -210,6 +215,16 @@ cover materials, tooling wear and measuring equipment. I also ask for:
   `solidcraft-cam` skill, which walks an assistant through a Carvera job.
 
 ## Open questions for Makera
+
+A1S and MQL:
+
+- Does the A1S run the Carvera's G-code unchanged (`M6 T`, `G28`, `M7`/`M9`, `M321`, `.cnc`)?
+- What does the A1S ATC do when a program asks for a tool past its twelve slots?
+- Is the 4 000 mm/min travel speed also the limit while cutting?
+- Which command switches the MQL unit, and is it a different one from the air blast?
+- Can a program ask for air without oil on a machine with the MQL unit fitted?
+- Must the dust collector be off while misting, and is there an interlock with the laser?
+- Which feeds and depths does Makera recommend for the 600 W spindle, dry and with mist?
 
 Milling and rotary:
 

@@ -794,8 +794,8 @@ project, horizontal, steep and shallow), 3+2 by tool orientation, continuous 4-a
 collision checks; a visual simulator (`cam.simulate.show`, the Machining Simulation panel);
 G-code posts (generic, grbl, fiveaxis, makera) through machine kinematics with or without TCP;
 a Manufacture workspace (MANUFACTURE ribbon tab, a panel of tools, setups and operations, the
-simulation). Makera's Carvera, Carvera Air and Z1 are known by name: presets with their
-published limits, checks of speeds, feeds, collets, work area and tool changes, the `makera`
+simulation). Makera's A1S, Carvera, Carvera Air and Z1 are known by name: presets with their
+published limits, checks of speeds, feeds, collets, cooling, work area and tool changes, the `makera`
 post and the `makera_essential` tool kit (`docs/makera-pitch.md` is the proposal to Makera for
 a test machine).
 

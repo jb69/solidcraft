@@ -87,6 +87,19 @@ pub enum Coolant {
     Off,
 }
 
+impl Coolant {
+    /// The cooling's name in messages.
+    pub fn name(self) -> &'static str {
+        match self {
+            Coolant::Flood => "flood",
+            Coolant::Mist => "mist",
+            Coolant::Air => "air",
+            Coolant::ThroughTool => "through-tool",
+            Coolant::Off => "no",
+        }
+    }
+}
+
 /// A tool in the library.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tool {
